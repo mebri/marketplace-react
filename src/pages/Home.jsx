@@ -1,13 +1,19 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { collection, query, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase/firebase";
-import AnimatedCar from "./AnimatedCar"; 
+import { getHomeSuggestions } from "../utils/searchEngine";
+import AnimatedCar from "./AnimatedCar";
+import "./Search.css";
 
 function Home() {
+  const navigate = useNavigate();
   const [openCategory, setOpenCategory] = useState(null);
   const [latestAds, setLatestAds] = useState([]);
   const [adsLoading, setAdsLoading] = useState(true);
+  const [searchText, setSearchText] = useState("");
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const searchWrapperRef = useRef(null);
 
   const categories = [
     { id: "cars", icon: "🚗", title: "Cars", description: "New, used, electric cars and car rental", options: [
@@ -63,10 +69,10 @@ function Home() {
     ]},
   ];
 
-  // ✅ REAL-TIME LISTENER
+  // REAL-TIME FIRESTORE LISTENER
   useEffect(() => {
     const q = query(collection(db, "ads"));
-    
+
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const ads = snapshot.docs.map((document) => ({ id: document.id, ...document.data() }));
 
@@ -85,6 +91,17 @@ function Home() {
     });
 
     return () => unsubscribe();
+  }, []);
+
+  // Close instant search dropdown on outside click
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (searchWrapperRef.current && !searchWrapperRef.current.contains(e.target)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
   }, []);
 
   const getAdTime = (ad) => {
@@ -124,9 +141,25 @@ function Home() {
     setOpenCategory(openCategory === id ? null : id);
   };
 
+  const submitSearch = (override) => {
+    const value = (typeof override === "string" ? override : searchText).trim();
+    setDropdownOpen(false);
+    navigate(value ? `/search?search=${encodeURIComponent(value)}` : "/search");
+  };
+
+  const suggestions = useMemo(() => {
+    if (!searchText.trim()) return { categories: [], locations: [], ads: [] };
+    return getHomeSuggestions(latestAds, searchText, 5);
+  }, [latestAds, searchText]);
+
+  const hasSuggestions =
+    suggestions.categories.length > 0 ||
+    suggestions.locations.length > 0 ||
+    suggestions.ads.length > 0;
+
   return (
     <main className="home-page">
-      {/* ✅ BLUE HERO SECTION */}
+      {/* BLUE HERO SECTION */}
       <section className="home-hero" style={{ overflow: "hidden", padding: "20px 0" }}>
         <div className="hero-marquee">
           <div className="hero-marquee-content">
@@ -139,35 +172,118 @@ function Home() {
 
       <AnimatedCar />
 
-      <div className="home-search-wrapper">
+      <div className="home-search-wrapper" ref={searchWrapperRef}>
         <div className="home-search">
           <input
             type="text"
+            value={searchText}
+            onFocus={() => {
+              if (searchText.trim()) setDropdownOpen(true);
+            }}
+            onChange={(e) => {
+              setSearchText(e.target.value);
+              setDropdownOpen(Boolean(e.target.value.trim()));
+            }}
             placeholder="🔎 Search cars, houses, furniture, labor and more..."
             onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                const value = e.target.value.trim();
-                if (value) window.location.hash = `/search?search=${encodeURIComponent(value)}`;
-                else window.location.hash = "/search";
-              }
+              if (e.key === "Enter") submitSearch();
+              if (e.key === "Escape") setDropdownOpen(false);
             }}
           />
           <button
             type="button"
             className="home-search-icon"
-            onClick={() => {
-              const input = document.querySelector(".home-search input");
-              const value = input?.value.trim();
-              if (value) {
-                window.location.hash = `/search?search=${encodeURIComponent(value)}`;
-              } else {
-                window.location.hash = "/search";
-              }
-            }}
+            onClick={() => submitSearch()}
             aria-label="Search"
           >
             🔎
           </button>
+
+          {dropdownOpen && searchText.trim() && (
+            <div className="home-search-dropdown" role="listbox">
+              {(suggestions.categories.length > 0 || suggestions.locations.length > 0) && (
+                <div className="home-dropdown-section">
+                  <div className="home-dropdown-label">Matching Categories &amp; Locations</div>
+                  <div className="home-dropdown-chips">
+                    {suggestions.categories.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        className="home-dropdown-chip"
+                        onClick={() => {
+                          setDropdownOpen(false);
+                          navigate(`/search?category=${encodeURIComponent(cat)}`);
+                        }}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                    {suggestions.locations.map((loc) => (
+                      <button
+                        key={loc}
+                        type="button"
+                        className="home-dropdown-chip"
+                        onClick={() => {
+                          setDropdownOpen(false);
+                          navigate(`/search?city=${encodeURIComponent(loc)}`);
+                        }}
+                      >
+                        {loc}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {hasSuggestions ? (
+                suggestions.ads.map(({ ad, priceNum }) => {
+                  const thumb = Array.isArray(ad.images) && ad.images.length > 0 ? ad.images[0] : ad.image || "";
+                  return (
+                    <button
+                      key={ad.id}
+                      type="button"
+                      className="home-dropdown-item"
+                      onClick={() => {
+                        setDropdownOpen(false);
+                        navigate(`/ad/${ad.id}`);
+                      }}
+                    >
+                      {thumb ? (
+                        <img
+                          src={thumb}
+                          alt={ad.title || "Listing"}
+                          referrerPolicy="no-referrer"
+                          className="home-dropdown-thumb"
+                        />
+                      ) : (
+                        <div className="home-dropdown-thumb" />
+                      )}
+                      <div className="home-dropdown-info">
+                        <div className="home-dropdown-title">{ad.title || "Untitled Listing"}</div>
+                        <div className="home-dropdown-meta">
+                          {[ad.category, ad.subcity || ad.city].filter(Boolean).join(" · ")}
+                        </div>
+                      </div>
+                      <span className="home-dropdown-price">
+                        {priceNum > 0 ? `ETB ${priceNum.toLocaleString("en-US")}` : "Contact"}
+                      </span>
+                    </button>
+                  );
+                })
+              ) : (
+                <button
+                  type="button"
+                  className="home-dropdown-item"
+                  onClick={() => submitSearch()}
+                >
+                  <div className="home-dropdown-info">
+                    <div className="home-dropdown-title">Search for &ldquo;{searchText}&rdquo;</div>
+                    <div className="home-dropdown-meta">Press Enter to view all search results</div>
+                  </div>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -205,7 +321,7 @@ function Home() {
         )}
       </section>
 
-      {/* ✅ NEW ADVERTISING BANNER SPACE */}
+      {/* ADVERTISING BANNER SPACE */}
       <section className="promoted-ad-section">
         <Link to="/post-ad" className="promoted-ad-banner">
           <div className="promoted-ad-content">
@@ -266,6 +382,7 @@ function Home() {
                           src={adImage}
                           alt={ad.title || "Advertisement"}
                           loading="lazy"
+                          referrerPolicy="no-referrer"
                           className={`latest-ad-photo ${isSold ? "sold-card-image" : ""}`}
                           onError={(e) => { e.currentTarget.style.display = "none"; }}
                         />

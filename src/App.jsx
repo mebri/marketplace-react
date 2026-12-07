@@ -31,7 +31,6 @@ import MyAds from "./pages/MyAds";
 import Contact from "./pages/Contact";
 
 import Profile from "./pages/Profile";
-// ✅ FIXED: Using UserProfile instead of PublicProfile
 import UserProfile from "./pages/UserProfile";
 
 import Admin from "./pages/Admin";
@@ -41,8 +40,8 @@ import Chats from "./pages/Chats";
 import ChatRoom from "./pages/ChatRoom";
 import Notifications from "./pages/Notifications";
 
-// ✅ ADDED VIDEO CALL
-import VideoCall from "./pages/VideoCall"; 
+// VIDEO CALL
+import VideoCall from "./pages/VideoCall";
 
 function App() {
   return (
@@ -75,21 +74,21 @@ function App() {
         <Route path="/register" element={<Register />} />
 
         <Route path="/profile" element={<Profile />} />
-        
-        {/* ✅ FIXED: Using UserProfile */}
         <Route path="/user/:uid" element={<UserProfile />} />
 
         <Route path="/contact" element={<Contact />} />
 
         <Route path="/chats" element={<Chats />} />
+        <Route path="/chat" element={<Chats />} />
         <Route path="/chat/:chatId" element={<ChatRoom />} />
 
         <Route path="/notifications" element={<Notifications />} />
 
         <Route path="/admin" element={<Admin />} />
 
-        {/* ✅ ADDED VIDEO CALL ROUTE */}
         <Route path="/video-call/:roomId" element={<VideoCall />} />
+
+        <Route path="*" element={<Home />} />
 
       </Routes>
 

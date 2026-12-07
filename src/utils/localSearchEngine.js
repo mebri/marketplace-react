@@ -1,21 +1,22 @@
-// FILE: src/utils/localSearchEngine.js
+// Pure JavaScript All-Ethiopia Bilingual Marketplace Search Engine (English + Amharic + Ethiopic Numerals)
+// Covers all Ethiopian regions, Addis sub-cities, vehicles, real estate, agriculture, electronics, jobs & external marketplace links.
 
-export const UNIFIED_CATEGORIES = [
-  { id: "Cars", name: "Cars", amharic: "መኪና" },
-  { id: "Houses", name: "Houses", amharic: "ቤት" },
-  { id: "Rentals", name: "Rentals", amharic: "ኪራይ" },
-  { id: "Electronics", name: "Electronics", amharic: "ኤሌክትሮኒክስ" },
-  { id: "Furniture", name: "Furniture", amharic: "ፈርኒቸር" },
-  { id: "Clothes", name: "Clothes", amharic: "ልብስና ጫማ" },
-  { id: "Building Materials", name: "Building Materials", amharic: "የግንባታ እቃ" },
-  { id: "Spare Parts", name: "Spare Parts", amharic: "መለዋወጫ" },
-  { id: "Labor & Services", name: "Labor & Services", amharic: "ሠራተኛ እና አገልግሎት" },
-  { id: "ምንአለሽ ተራ", name: "ምንአለሽ ተራ", amharic: "ያገለገሉ እቃዎች" },
+export const DEFAULT_MARKETPLACE_CATEGORIES = [
+  "Cars",
+  "Houses",
+  "Rentals",
+  "Electronics",
+  "Furniture",
+  "Clothes",
+  "Building Materials",
+  "Spare Parts",
+  "Labor & Services",
+  "ምንአለሽ ተራ",
 ];
 
 export const ETHIOPIA_CITIES = [
   { name: "Addis Ababa", amharic: "አዲስ አበባ" },
-  { name: "Adama", amharic: "አዳማ / ናዝሬት" },
+  { name: "Adama", amharic: "አዳማ" },
   { name: "Hawassa", amharic: "ሀዋሳ" },
   { name: "Bahir Dar", amharic: "ባህር ዳር" },
   { name: "Dire Dawa", amharic: "ድሬዳዋ" },
@@ -24,6 +25,7 @@ export const ETHIOPIA_CITIES = [
   { name: "Gondar", amharic: "ጎንደር" },
   { name: "Jimma", amharic: "ጅማ" },
   { name: "Dessie", amharic: "ደሴ" },
+  { name: "Kombolcha", amharic: "ኮምቦልቻ" },
   { name: "Shashemene", amharic: "ሻሸመኔ" },
   { name: "Jigjiga", amharic: "ጅግጅጋ" },
   { name: "Harar", amharic: "ሐረር" },
@@ -32,63 +34,120 @@ export const ETHIOPIA_CITIES = [
   { name: "Hosanna", amharic: "ሆሳዕና" },
   { name: "Wolaita Sodo", amharic: "ወላይታ ሶዶ" },
   { name: "Nekemte", amharic: "ነቀምቴ" },
+  { name: "Ambo", amharic: "አምቦ" },
+  { name: "Dilla", amharic: "ዲላ" },
+  { name: "Debre Markos", amharic: "ደብረ ማርቆስ" },
+  { name: "Axum", amharic: "አክሱም" },
+  { name: "Assosa", amharic: "አሶሳ" },
+  { name: "Semera", amharic: "ሰመራ" },
+  { name: "Gambela", amharic: "ጋምቤላ" },
+  { name: "Sebeta", amharic: "ሰበታ" },
+  { name: "Burayu", amharic: "ቡራዩ" },
+  { name: "Sululta", amharic: "ሱሉልታ" },
+  { name: "Lega Tafo", amharic: "ለገጣፎ" },
 ];
 
-export const SYNONYM_GROUPS = [
-  ["car", "cars", "auto", "vehicle", "vehicles", "sedan", "suv", "ev", "electric", "hybrid", "plate", "code 2", "code 3", "መኪና", "መኪኖች", "አውቶሞቢል", "ተሽከርካሪ", "ኤሌክትሪክ", "ታርጋ", "ኮድ 2", "ኮድ 3", "ዲውቲ"],
-  ["byd", "ባይድ", "ቢዋይዲ", "sealion", "ሲላየን", "seagull", "ሲገል", "dolphin", "atto", "song plus"],
-  ["toyota", "ቶዮታ", "ቶዬታ", "corolla", "ኮሮላ", "rav4", "ራቭ4", "vitz", "ቪትዝ", "yaris", "ያሪስ", "hilux", "ሀይሉክስ", "prado", "ፕራዶ", "land cruiser", "ላንድ ክሩዘር", "hiace", "camry"],
-  ["hyundai", "ሂዩንዳይ", "ሃዩንዳይ", "ሀዩንዳይ", "elantra", "ኤላንትራ", "tucson", "ቱክሰን", "creta", "santa fe", "i10", "staria", "kona"],
-  ["suzuki", "ሱዙኪ", "ሱዚኪ", "swift", "ስዊፍት", "dzire", "ዲዛየር", "alto", "አልቶ", "celerio", "ertiga", "vitara"],
-  ["volkswagen", "vw", "id4", "id.4", "id6", "id.6", "tiguan", "ፎልክስዋገን", "ቮልስዋገን"],
-  ["isuzu", "fsr", "npr", "d-max", "truck", "pickup", "bajaj", "damas", "ኢሱዙ", "ጭነት", "ባጃጅ"],
-  ["house", "houses", "villa", "condo", "condominium", "apartment", "home", "real estate", "land", "plot", "g+1", "g+2", "g+3", "ቤት", "ቤቶች", "ቪላ", "ኮንዶ", "ኮንዶሚኒየም", "አፓርታማ", "ሪል እስቴት", "መሬት", "ቦታ", "ካርታ"],
-  ["rent", "rental", "rentals", "lease", "monthly", "shop", "office", "warehouse", "ኪራይ", "የሚከራይ", "ለኪራይ", "ሱቅ", "ቢሮ", "መጋዘን"],
-  ["phone", "smartphone", "iphone", "mobile", "samsung", "galaxy", "pixel", "xiaomi", "tecno", "ስልክ", "ሞባይል", "አይፎን", "ሳምሰንግ"],
-  ["laptop", "computer", "pc", "macbook", "dell", "hp", "lenovo", "ላፕቶፕ", "ኮምፒውተር", "ማክቡክ"],
-  ["tv", "television", "lg", "sony", "fridge", "refrigerator", "washer", "washing machine", "ቴሌቪዥን", "ቲቪ", "ፍሪጅ", "ማጠቢያ"],
-  ["electronics", "gadget", "camera", "ps5", "playstation", "ኤሌክትሮኒክስ"],
-  ["furniture", "sofa", "bed", "mattress", "table", "chair", "cabinet", "wardrobe", "buffet", "ፈርኒቸር", "ሶፋ", "አልጋ", "ፍራሽ", "ጠረጴዛ", "ወንበር", "ቁምሳጥን", "ቡፌ"],
-  ["clothes", "fashion", "shoes", "sneakers", "leather", "jacket", "dress", "suit", "ልብስ", "ጫማ", "ጃኬት", "ቀሚስ", "የቆዳ ጫማ"],
-  ["building", "material", "materials", "granite", "marble", "ceramic", "porcelain", "tile", "cement", "rebar", "steel", "gypsum", "paint", "ግንባታ", "ግራናይት", "ማርብል", "ሴራሚክ", "ሲሚንቶ", "ብረት", "ቆርቆሮ", "ብሎኬት"],
-  ["spare", "parts", "tire", "tyre", "rim", "battery", "brake", "oil", "filter", "headlight", "bumper", "መለዋወጫ", "ስፔር", "ጎማ", "ባትሪ", "ፍሬን", "ፋሮ", "ዘይት"],
-  ["service", "services", "labor", "plumber", "electrician", "driver", "painter", "mechanic", "cleaner", "tutor", "አገልግሎት", "ሠራተኛ", "ቧንቧ", "ሹፌር", "መካኒክ", "ጥገና", "ጽዳት"],
-  ["min alesh", "min alesh tera", "used", "second hand", "ምንአለሽ", "ምንአለሽ ተራ", "ያገለገለ"],
+const ADDIS_AREAS = [
+  { name: "Bole", aliases: ["bole", "bole bulbula", "bole atlas", "bole medhanialem", "ቦሌ", "ቦሌ ቡልቡላ"] },
+  { name: "Summit", aliases: ["summit", "ሰሚት"] },
+  { name: "CMC", aliases: ["cmc", "cmc michael", "ሲኤምሲ", "ሲ ኤም ሲ"] },
+  { name: "Ayat", aliases: ["ayat", "አያት"] },
+  { name: "Yeka", aliases: ["yeka", "yeka abado", "የካ"] },
+  { name: "Kazanchis", aliases: ["kazanchis", "ካዛንቺስ"] },
+  { name: "Megenagna", aliases: ["megenagna", "መገናኛ"] },
+  { name: "Gerji", aliases: ["gerji", "ገርጂ"] },
+  { name: "Sarbet", aliases: ["sarbet", "ሳርቤት"] },
+  { name: "Lebu", aliases: ["lebu", "ለቡ"] },
+  { name: "Jemo", aliases: ["jemo", "ጀሞ"] },
+  { name: "Kality", aliases: ["kality", "ቃሊቲ"] },
+  { name: "Saris", aliases: ["saris", "ሳሪስ"] },
+  { name: "Goro", aliases: ["goro", "ጎሮ"] },
+  { name: "Jackros", aliases: ["jackros", "ጃክሮስ"] },
+  { name: "Hayahulet", aliases: ["hayahulet", "22", "ሀያሁለት"] },
+  { name: "Gurd Shola", aliases: ["gurd shola", "ጉርድ ሾላ"] },
+  { name: "Mexico", aliases: ["mexico", "ሜክሲኮ"] },
+  { name: "Lideta", aliases: ["lideta", "ልደታ"] },
+  { name: "Kirkos", aliases: ["kirkos", "ቂርቆስ"] },
+  { name: "Bethel", aliases: ["bethel", "ቤተል"] },
+  { name: "Ayertena", aliases: ["ayertena", "አየር ጤና"] },
+  { name: "Piassa", aliases: ["piassa", "arada", "ፒያሳ", "አራዳ"] },
+  { name: "Merkato", aliases: ["merkato", "መርካቶ"] },
+  { name: "Arat Kilo", aliases: ["arat kilo", "4 kilo", "አራት ኪሎ"] },
+  { name: "Sidist Kilo", aliases: ["sidist kilo", "6 kilo", "ስድስት ኪሎ"] },
+];
+
+const SYNONYM_GROUPS = [
+  // Vehicles & Ethiopian Car Terms
+  ["car", "cars", "auto", "vehicle", "vehicles", "sedan", "suv", "ev", "electric", "hybrid", "መኪና", "መኪኖች", "አውቶሞቢል", "ተሽከርካሪ", "ኤሌክትሪክ"],
+  ["toyota", "ቶዮታ", "corolla", "ኮሮላ", "rav4", "ራቭ4", "vitz", "ቪትዝ", "yaris", "ያሪስ", "hilux", "ሀይሉክስ", "prado", "ፕራዶ", "land cruiser", "ላንድ ክሩዘር", "camry", "platz"],
+  ["hiace", "dolphin", "minibus", "van", "2kd", "1kz", "xh10", "xh20", "ሀይስ", "ዶልፊን", "ሚኒባስ", "ቫን"],
+  ["hyundai", "ሂዩንዳይ", "ሀዩንዳይ", "elantra", "ኤላንትራ", "tucson", "ቱክሰን", "creta", "santa fe", "i10", "staria", "atos"],
+  ["suzuki", "ሱዙኪ", "swift", "ስዊፍት", "dzire", "ዲዛየር", "alto", "አልቶ", "ertiga", "vitara", "celerio"],
+  ["byd", "ባይድ", "ቢዋይዲ", "sealion", "seagull", "atto", "song plus"],
+  ["volkswagen", "vw", "id4", "id.4", "id6", "tiguan", "ቮልስዋገን"],
+  ["isuzu", "npr", "fsr", "fuso", "sinotruk", "howo", "truck", "pickup", "damas", "bajaj", "ኢሱዙ", "ሲኖትራክ", "ጭነት", "ዳማስ", "ባጃጅ"],
+  ["kia", "nissan", "mitsubishi", "ford", "lifan", "geely", "changan", "ኪያ", "ኒሳን", "ሚትሱቢሺ"],
+  ["diesel", "d4d", "d-4d", "turbo diesel", "ናፍጣ"],
+  ["petrol", "benzin", "gasoline", "ቤንዚን"],
+  ["manual", "stick", "ማኑዋል"],
+  ["automatic", "auto", "tiptronic", "አውቶማቲክ"],
+  ["plate", "code 1", "code 2", "code 3", "code 4", "duty free", "ታርጋ", "ኮድ 1", "ኮድ 2", "ኮድ 3", "ኮድ 4", "ዲውቲ ፍሪ"],
+  // Real Estate & Ethiopian Condos
+  ["house", "houses", "villa", "condo", "condominium", "apartment", "home", "compound", "real estate", "20/80", "40/60", "10/90", "g+1", "g+2", "g+3", "ቤት", "ቤቶች", "ቪላ", "ኮንዶ", "ኮንዶሚኒየም", "አፓርታማ", "ግቢ", "ካርታ"],
+  ["1 bedroom", "2 bedroom", "3 bedroom", "studio", "ባለ 1 መኝታ", "ባለ 2 መኝታ", "ባለ 3 መኝታ", "ስቱዲዮ"],
+  ["rent", "rental", "rentals", "lease", "shop", "office", "warehouse", "ኪራይ", "የሚከራይ", "ለኪራይ", "ሱቅ", "ቢሮ", "መጋዘን"],
+  // Electronics & Energy
+  ["phone", "phones", "smartphone", "iphone", "mobile", "samsung", "galaxy", "xiaomi", "tecno", "pixel", "ስልክ", "ሞባይል", "አይፎን", "ሳምሰንግ"],
+  ["laptop", "computer", "computers", "pc", "macbook", "dell", "hp", "lenovo", "ላፕቶፕ", "ኮምፒውተር"],
+  ["tv", "tvs", "television", "lg", "sony", "fridge", "refrigerator", "washer", "mitad", "ቴሌቪዥን", "ቲቪ", "ፍሪጅ", "ማጠቢያ", "ምጣድ"],
+  ["generator", "solar", "inverter", "battery", "ጀነሬተር", "ሶላር", "ኢንቨርተር", "ባትሪ"],
+  // Furniture, Fashion & Building Materials
+  ["furniture", "sofa", "sofas", "bed", "beds", "mattress", "table", "chair", "cabinet", "cabinets", "ፈርኒቸር", "ሶፋ", "አልጋ", "ፍራሽ", "ጠረጴዛ", "ወንበር"],
+  ["clothes", "men", "women", "shoes", "dress", "jacket", "ልብስ", "ጫማ", "ቀሚስ", "ጃኬት"],
+  ["granite", "marble", "ceramic", "tile", "cement", "rebar", "steel", "roto", "tank", "ግንባታ", "ግራናይት", "ማርብል", "ሴራሚክ", "ሲሚንቶ", "ብረት", "ሮቶ"],
+  ["spare", "parts", "tire", "tyre", "rim", "brake", "oil", "filter", "መለዋወጫ", "ጎማ", "ፍሬን"],
+  // Agriculture, Livestock, Jobs & Payment
+  ["tractor", "farm", "teff", "coffee", "honey", "cow", "ox", "sheep", "goat", "chicken", "ትራክተር", "ጤፍ", "ቡና", "ማር", "ላም", "በሬ", "በግ", "ዶሮ"],
+  ["labor", "service", "services", "job", "jobs", "electrician", "plumber", "painter", "cleaning", "moving", "አገልግሎት", "ሠራተኛ", "ስራ", "ቅጥር", "ቧንቧ", "ጥገና"],
+  ["bank", "loan", "cash", "negotiable", "fixed", "በባንክ", "ብድር", "ካሽ", "ድርድር", "ቁርጥ"],
+  // Locations
   ["addis ababa", "addis", "አዲስ አበባ", "finfinne"],
-  ["bole", "bole bulbula", "bole medhanialem", "bole atlas", "ቦሌ", "ቦሌ ቡልቡላ", "ቦሌ መድሃኒያለም"],
-  ["summit", "cmc", "ayat", "tafo", "yeka", "lemi kura", "ሰሚት", "ሲኤምሲ", "አያት", "ጣፎ", "የካ"],
-  ["kazanchis", "megenagna", "gerji", "hayahulet", "22", "piassa", "arada", "merkato", "ካዛንቺስ", "መገናኛ", "ገርጂ", "ፒያሳ", "መርካቶ"],
-  ["sarbet", "lebu", "jemo", "saris", "kality", "kera", "ሳርቤት", "ለቡ", "ጀሞ", "ሳሪስ", "ቃሊቲ", "ቄራ"],
+  ["bole", "ቦሌ"],
+  ["summit", "ሰሚት"],
   ["adama", "nazret", "አዳማ", "ናዝሬት"],
   ["hawassa", "awassa", "ሀዋሳ", "አዋሳ"],
   ["bahir dar", "ባህር ዳር"],
   ["dire dawa", "ድሬዳዋ"],
   ["mekelle", "መቐለ", "መቀሌ"],
-  ["bishoftu", "debre zeit", "ቢሾፍቱ"],
-  ["gondar", "ጎንደር"],
-  ["jimma", "ጅማ"],
-  ["dessie", "kombolcha", "ደሴ", "ኮምቦልቻ"],
 ];
 
-const ETHIOPIC_VALUES = {
-  "፩": 1, "፪": 2, "፫": 3, "፬": 4, "፭": 5, "፮": 6, "፯": 7, "፰": 8, "፱": 9,
-  "፲": 10, "፳": 20, "፴": 30, "፵": 40, "፶": 50, "፷": 60, "፸": 70, "፹": 80, "፺": 90,
-  "፻": 100, "፼": 10000,
+const SYNONYM_MAP = new Map();
+for (const group of SYNONYM_GROUPS) {
+  for (const term of group) {
+    const prev = SYNONYM_MAP.get(term) || [];
+    SYNONYM_MAP.set(term, Array.from(new Set([...prev, ...group])));
+  }
+}
+
+const ETHIOPIC_NUMERALS = {
+  "፩": 1, "፪": 2, "፫": 3, "፬": 4, "፭": 5,
+  "፮": 6, "፯": 7, "፰": 8, "፱": 9, "፲": 10,
+  "፳": 20, "፴": 30, "፵": 40, "፶": 50, "፷": 60,
+  "፸": 70, "፹": 80, "፺": 90, "፻": 100, "፼": 10000,
 };
 
 export function normalizeEthiopicNumerals(text) {
-  const input = String(text || "");
-  return input.replace(/[፩-፼]+/g, (seq) => {
+  return String(text || "").replace(/[፩-፼]+/g, (seq) => {
     let total = 0;
     let current = 0;
     for (const ch of seq) {
-      const val = ETHIOPIC_VALUES[ch];
-      if (!val) continue;
-      if (val === 100) {
-        current = (current || 1) * 100;
-      } else if (val === 10000) {
-        total += (current || 1) * 10000;
-        current = 0;
+      const val = ETHIOPIC_NUMERALS[ch] || 0;
+      if (val === 100 || val === 10000) {
+        current = (current || 1) * val;
+        if (val === 10000) {
+          total += current;
+          current = 0;
+        }
       } else {
         current += val;
       }
@@ -97,328 +156,454 @@ export function normalizeEthiopicNumerals(text) {
   });
 }
 
-export function normalizeSearchText(raw) {
-  return normalizeEthiopicNumerals(String(raw || ""))
+const STOP_WORDS = new Set([
+  "in", "at", "on", "for", "with", "to", "from", "and", "or",
+  "under", "below", "less", "than", "above", "over", "more", "max", "min", "between",
+  "etb", "birr", "ብር", "በታች", "በላይ", "ከ", "በ", "ለ", "እና", "ውስጥ",
+]);
+
+export function normalizeText(str) {
+  return normalizeEthiopicNumerals(String(str || ""))
     .toLowerCase()
     .replace(/[_/\\|,+&•·.-]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
-function compactAlnum(raw) {
-  return normalizeSearchText(raw).replace(/\s+/g, "");
-}
-
-export function parseNumericPrice(price) {
+export function parsePrice(price) {
   if (typeof price === "number" && Number.isFinite(price)) return Math.round(price);
-  const cleaned = String(price || "").replace(/[^0-9.]/g, "");
-  const num = parseFloat(cleaned);
-  return Number.isFinite(num) ? Math.round(num) : 0;
+  const str = normalizeEthiopicNumerals(String(price || "")).trim();
+  if (!str) return 0;
+
+  const mil = str.match(/([0-9]+(?:[.,][0-9]+)?)\s*(?:(?:million|mil|mln|m)\b|ሚሊዮን|ሚሊየን)/i);
+  if (mil) {
+    const val = parseFloat(mil[1].replace(/,/g, ""));
+    return Number.isFinite(val) ? Math.round(val < 1000 ? val * 1000000 : val) : 0;
+  }
+
+  const thou = str.match(/([0-9]+(?:[.,][0-9]+)?)\s*(?:(?:k|thousand)\b|ሺህ|ሺ)/i);
+  if (thou) {
+    const val = parseFloat(thou[1].replace(/,/g, ""));
+    return Number.isFinite(val) ? Math.round(val < 10000 ? val * 1000 : val) : 0;
+  }
+
+  const num = parseInt(str.replace(/[^0-9]/g, ""), 10);
+  return Number.isFinite(num) ? num : 0;
 }
 
-function getAdTimestamp(ad) {
+function scaleAmount(numStr, unitStr) {
+  const num = parseFloat(String(numStr || "").replace(/,/g, ""));
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  const u = (unitStr || "").toLowerCase();
+  if (/(?:million|mil|mln|m|ሚሊዮን|ሚሊየን)/.test(u)) return Math.round(num < 1000 ? num * 1000000 : num);
+  if (/(?:k|thousand|ሺህ|ሺ)/.test(u)) return Math.round(num < 10000 ? num * 1000 : num);
+  return Math.round(num);
+}
+
+function expandToken(token) {
+  const clean = normalizeText(token);
+  if (!clean) return [];
+  const set = new Set([clean]);
+  const direct = SYNONYM_MAP.get(clean);
+  if (direct) direct.forEach((s) => set.add(s));
+  return Array.from(set);
+}
+
+function editDistance(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  const dp = Array.from({ length: a.length + 1 }, (_, i) =>
+    Array.from({ length: b.length + 1 }, (__, j) => (i === 0 ? j : j === 0 ? i : 0))
+  );
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        dp[i][j] = Math.min(dp[i][j], dp[i - 2][j - 2] + cost);
+      }
+    }
+  }
+  return dp[a.length][b.length];
+}
+
+export function parseSearchIntent(rawQuery) {
+  let working = normalizeEthiopicNumerals(String(rawQuery || "").trim());
+  const badges = [];
+  let minPrice;
+  let maxPrice;
+  let city = "";
+  let subcity = "";
+  let fuelType = "";
+  let transmission = "";
+  let condition = "";
+
+  const UNIT = "(?:million|mil|mln|m|k|thousand|ሚሊዮን|ሚሊየን|ሺህ|ሺ)";
+  const NUM = "([0-9]+(?:[.,][0-9]+)?)";
+
+  const rangeRe = new RegExp(
+    `(?:between|from|ከ)?\\s*${NUM}\\s*(${UNIT})?\\s*(?:etb|birr|ብር)?\\s*(?:and|to|-|እስከ)\\s*${NUM}\\s*(${UNIT})?\\s*(?:etb|birr|ብር)?`,
+    "i"
+  );
+  const rangeMatch = working.match(rangeRe);
+  if (rangeMatch) {
+    const low = scaleAmount(rangeMatch[1], rangeMatch[2] || rangeMatch[4]);
+    const high = scaleAmount(rangeMatch[3], rangeMatch[4]);
+    if (low > 0 && high >= low && high >= 1000) {
+      minPrice = low;
+      maxPrice = high;
+      badges.push(`${low.toLocaleString("en-US")} - ${high.toLocaleString("en-US")} ETB`);
+      working = working.replace(rangeMatch[0], " ");
+    }
+  }
+
+  if (!maxPrice) {
+    const maxEn = working.match(new RegExp(`(?:under|below|less\\s+than|max|<|<=)\\s*${NUM}\\s*(${UNIT})?\\s*(?:etb|birr|ብር)?`, "i"));
+    const maxAm = working.match(new RegExp(`(?:ከ|በ)?\\s*${NUM}\\s*(${UNIT})?\\s*(?:etb|birr|ብር)?\\s*(?:በታች|ያነሰ)`, "i"));
+    const maxMatch = maxEn || maxAm;
+    if (maxMatch) {
+      const val = scaleAmount(maxMatch[1], maxMatch[2]);
+      if (val >= 500) {
+        maxPrice = val;
+        badges.push(`Under ${val.toLocaleString("en-US")} ETB`);
+        working = working.replace(maxMatch[0], " ");
+      }
+    }
+  }
+
+  if (!minPrice) {
+    const minEn = working.match(new RegExp(`(?:above|over|more\\s+than|min|>=|>)\\s*${NUM}\\s*(${UNIT})?\\s*(?:etb|birr|ብር)?`, "i"));
+    const minAm = working.match(new RegExp(`(?:ከ|በ)?\\s*${NUM}\\s*(${UNIT})?\\s*(?:etb|birr|ብር)?\\s*(?:በላይ)`, "i"));
+    const minMatch = minEn || minAm;
+    if (minMatch) {
+      const val = scaleAmount(minMatch[1], minMatch[2]);
+      if (val >= 500) {
+        minPrice = val;
+        badges.push(`Over ${val.toLocaleString("en-US")} ETB`);
+        working = working.replace(minMatch[0], " ");
+      }
+    }
+  }
+
+  if (/(?:^|\s)(?:addis\s+ababa|addis|አዲስ\s*አበባ)(?=$|\s)/i.test(working)) {
+    city = "Addis Ababa";
+    working = working.replace(/(?:^|\s)(?:addis\s+ababa|addis|አዲስ\s*አበባ)(?=$|\s)/gi, " ");
+  } else {
+    for (const c of ETHIOPIA_CITIES) {
+      if (c.name === "Addis Ababa") continue;
+      const re = new RegExp(`(?:^|\\s)(?:in\\s+|በ)?(?:${c.name}|${c.amharic})(?=$|\\s)`, "i");
+      if (re.test(working)) {
+        city = c.name;
+        working = working.replace(re, " ");
+        break;
+      }
+    }
+  }
+
+  for (const area of ADDIS_AREAS) {
+    const matched = area.aliases.find((a) => new RegExp(`(?:^|\\s)(?:in\\s+|በ)?${a}(?=$|\\s)`, "i").test(working));
+    if (matched) {
+      subcity = area.name;
+      if (!city) city = "Addis Ababa";
+      working = working.replace(new RegExp(`(?:^|\\s)(?:in\\s+|በ)?${matched}(?=$|\\s)`, "gi"), " ");
+      break;
+    }
+  }
+
+  if (subcity) badges.push(`Area: ${subcity}`);
+  else if (city) badges.push(`City: ${city}`);
+
+  if (/(?:^|\s)(?:diesel|ናፍጣ)(?=$|\s)/i.test(working)) {
+    fuelType = "Diesel";
+    badges.push("Fuel: Diesel");
+    working = working.replace(/(?:^|\s)(?:diesel|ናፍጣ)(?=$|\s)/gi, " ");
+  } else if (/(?:^|\s)(?:petrol|benzin|gasoline|ቤንዚን)(?=$|\s)/i.test(working)) {
+    fuelType = "Petrol";
+    badges.push("Fuel: Petrol");
+    working = working.replace(/(?:^|\s)(?:petrol|benzin|gasoline|ቤንዚን)(?=$|\s)/gi, " ");
+  } else if (/(?:^|\s)(?:electric|ev|ኤሌክትሪክ)(?=$|\s)/i.test(working)) {
+    fuelType = "Electric";
+    badges.push("Fuel: Electric");
+  }
+
+  if (/(?:^|\s)(?:automatic|አውቶማቲክ)(?=$|\s)/i.test(working)) {
+    transmission = "Automatic";
+    badges.push("Automatic");
+    working = working.replace(/(?:^|\s)(?:automatic|አውቶማቲክ)(?=$|\s)/gi, " ");
+  } else if (/(?:^|\s)(?:manual|ማኑዋል)(?=$|\s)/i.test(working)) {
+    transmission = "Manual";
+    badges.push("Manual");
+    working = working.replace(/(?:^|\s)(?:manual|ማኑዋል)(?=$|\s)/gi, " ");
+  }
+
+  if (/(?:^|\s)(?:for\s+rent|rental|ኪራይ|ለኪራይ)(?=$|\s)/i.test(working)) {
+    condition = "For Rent";
+    badges.push("For Rent");
+  }
+
+  const tokens = normalizeText(working)
+    .split(/\s+/)
+    .filter((t) => t.length > 0 && !STOP_WORDS.has(t));
+
+  return {
+    cleanQuery: tokens.join(" "),
+    tokens,
+    minPrice,
+    maxPrice,
+    city,
+    subcity,
+    fuelType,
+    transmission,
+    condition,
+    badges,
+  };
+}
+
+function getAdTime(ad) {
   const c = ad?.createdAt;
   if (!c) return 0;
   if (typeof c === "number") return c;
   if (typeof c?.toMillis === "function") return c.toMillis();
-  if (typeof c === "object" && typeof c.seconds === "number") return c.seconds * 1000;
-  if (c instanceof Date) return c.getTime();
-  if (typeof c === "string") {
-    const parsed = new Date(c).getTime();
-    return Number.isNaN(parsed) ? 0 : parsed;
-  }
-  return 0;
+  if (typeof c?.seconds === "number") return c.seconds * 1000;
+  const parsed = new Date(c).getTime();
+  return Number.isNaN(parsed) ? 0 : parsed;
 }
 
-const TOKEN_SYNONYM_INDEX = new Map();
-for (const group of SYNONYM_GROUPS) {
-  for (const term of group) {
-    const existing = TOKEN_SYNONYM_INDEX.get(term) || [];
-    const merged = Array.from(new Set([...existing, ...group]));
-    TOKEN_SYNONYM_INDEX.set(term, merged);
-  }
-}
-
-export function expandSearchToken(token) {
-  const clean = normalizeSearchText(token);
-  if (!clean) return [];
-  const results = new Set([clean]);
-
-  const direct = TOKEN_SYNONYM_INDEX.get(clean);
-  if (direct) {
-    for (const syn of direct) results.add(syn);
-  }
-
-  if (clean.length >= 3) {
-    for (const [key, group] of TOKEN_SYNONYM_INDEX.entries()) {
-      if (key.length >= 3 && (key.includes(clean) || clean.includes(key))) {
-        for (const syn of group) results.add(syn);
-      }
-    }
-  }
-
-  return Array.from(results);
-}
-
-export function normalizeCategory(rawCategory, textHint = "") {
-  const combined = `${rawCategory || ""} ${textHint || ""}`.toLowerCase();
-  const raw = String(rawCategory || "").trim().toLowerCase();
-
-  if (raw === "cars" || raw === "car" || raw === "vehicles") return "Cars";
-  if (raw === "houses" || raw === "house") return "Houses";
-  if (raw === "rentals" || raw === "rental") return "Rentals";
-  if (raw === "electronics") return "Electronics";
-  if (raw === "furniture") return "Furniture";
-  if (raw === "clothes" || raw === "fashion") return "Clothes";
-  if (raw === "building materials") return "Building Materials";
-  if (raw === "spare parts") return "Spare Parts";
-  if (raw === "labor & services" || raw === "labor and services" || raw === "services") return "Labor & Services";
-  if (raw === "ምንአለሽ ተራ" || raw === "ምንአለሽ_ተራ" || raw === "used items") return "ምንአለሽ ተራ";
-
-  if (/(መኪና|toyota|byd|hyundai|suzuki|corolla|vitz|rav4|elantra|sealion|sedan|suv)/.test(combined)) return "Cars";
-  if (/(ኪራይ|for rent|to let|rent|lease)/.test(combined)) return "Rentals";
-  if (/(ቤት|villa|condominium|condo|real estate|g\+1|g\+2)/.test(combined)) return "Houses";
-  if (/(ግራናይት|ማርብል|granite|marble|ceramic|cement|rebar|building material)/.test(combined)) return "Building Materials";
-  if (/(መለዋወጫ|spare part|brake pad|headlight|tyre|tire)/.test(combined)) return "Spare Parts";
-  if (/(ስልክ|iphone|samsung|laptop|macbook|computer|tv|fridge|electronics)/.test(combined)) return "Electronics";
-  if (/(ፈርኒቸር|sofa|mattress|wardrobe|cabinet|furniture|ሶፋ|አልጋ)/.test(combined)) return "Furniture";
-  if (/(ልብስ|ጫማ|clothes|shoes|jacket|dress)/.test(combined)) return "Clothes";
-  if (/(አገልግሎት|ሠራተኛ|plumber|electrician|mechanic|cleaner|painter)/.test(combined)) return "Labor & Services";
-  if (/(ምንአለሽ|second hand|used item)/.test(combined)) return "ምንአለሽ ተራ";
-
-  return String(rawCategory || "Advertisement").trim() || "Advertisement";
-}
-
-export function searchMarketplaceAds(ads, options = {}) {
+export function searchAds(ads, filters = {}) {
   const {
     query = "",
     category = "",
     subcategory = "",
-    condition = "",
     type = "",
     city = "",
+    condition = "",
+    fuelType = "",
+    transmission = "",
     minPrice,
     maxPrice,
     sort = "relevance",
-  } = options;
+    useIntent = true,
+  } = filters;
 
-  const normalizedQuery = normalizeSearchText(query);
-  const queryTokens = normalizedQuery.split(/\s+/).filter(Boolean);
-  const normalizedCategoryFilter = category ? normalizeCategory(category) : "";
-  const normalizedSubcatFilter = normalizeSearchText(subcategory);
-  const normalizedConditionFilter = normalizeSearchText(condition);
-  const normalizedTypeFilter = normalizeSearchText(type);
-  const normalizedCityFilter = normalizeSearchText(city);
-  const cityVariants = normalizedCityFilter ? expandSearchToken(normalizedCityFilter) : [];
+  const intent = parseSearchIntent(query);
+  const tokens = useIntent ? intent.tokens : normalizeText(query).split(/\s+/).filter(Boolean);
+  const activeCity = city || (useIntent ? intent.subcity || intent.city : "");
+  const activeFuel = fuelType || (useIntent ? intent.fuelType : "");
+  const activeTrans = transmission || (useIntent ? intent.transmission : "");
+  const activeCond = condition || (useIntent ? intent.condition : "");
+  const activeMin = minPrice > 0 ? minPrice : useIntent ? intent.minPrice : undefined;
+  const activeMax = maxPrice > 0 ? maxPrice : useIntent ? intent.maxPrice : undefined;
 
-  const scoredResults = [];
+  const cityVariants = activeCity ? expandToken(activeCity) : [];
+  const results = [];
 
-  for (const ad of ads || []) {
-    if (!ad) continue;
+  for (const ad of ads) {
+    const title = String(ad.title || "Untitled Listing");
+    const desc = String(ad.description || "");
+    const cat = String(ad.category || "");
+    const subcat = String(ad.subcategory || "");
+    const adType = String(ad.type || "");
+    const adCity = String(ad.city || "");
+    const adSubcity = String(ad.subcity || "");
+    const adCond = String(ad.condition || "");
+    const adFuel = String(ad.fuelType || "");
+    const adTrans = String(ad.transmission || "");
+    const priceNum = parsePrice(ad.price);
 
-    const resolvedTitle = String(ad.title || "Untitled Advertisement").trim();
-    const resolvedCategory = normalizeCategory(ad.category, `${resolvedTitle} ${ad.description || ""}`);
-    const resolvedSubcategory = String(ad.subcategory || "").trim();
-    const numericPrice = parseNumericPrice(ad.price);
+    const specs = [
+      ad.makeModel, ad.brand, ad.model, ad.year, ad.bodyType,
+      ad.engine, adFuel, adTrans, ad.drivetrain, ad.steering,
+      ad.plateNumber, ad.mileage, ad.color, ad.priceType,
+      Array.isArray(ad.keyFeatures) ? ad.keyFeatures.join(" ") : "",
+    ].filter(Boolean).join(" ");
 
-    const titleLower = normalizeSearchText(resolvedTitle);
-    const descLower = normalizeSearchText(ad.description || "");
-    const catLower = normalizeSearchText(resolvedCategory);
-    const subcatLower = normalizeSearchText(resolvedSubcategory);
-    const cityLower = normalizeSearchText(`${ad.city || ""} ${ad.subcity || ""}`);
-    const condLower = normalizeSearchText(ad.condition || "");
-    const typeLower = normalizeSearchText(ad.type || "");
-    const fullText = `${titleLower} ${catLower} ${subcatLower} ${cityLower} ${condLower} ${typeLower} ${descLower}`;
-    const fullCompact = compactAlnum(fullText);
+    const titleNorm = normalizeText(title);
+    const catNorm = normalizeText(cat);
+    const subcatNorm = normalizeText(subcat);
+    const locNorm = normalizeText(`${adCity} ${adSubcity}`);
+    const fullNorm = normalizeText(`${title} ${cat} ${subcat} ${adType} ${locNorm} ${adCond} ${specs} ${desc}`);
 
-    if (
-      normalizedCategoryFilter &&
-      resolvedCategory.toLowerCase() !== normalizedCategoryFilter.toLowerCase()
-    ) {
-      continue;
-    }
-    if (
-      normalizedSubcatFilter &&
-      !subcatLower.includes(normalizedSubcatFilter) &&
-      !fullText.includes(normalizedSubcatFilter)
-    ) {
-      continue;
-    }
-    if (normalizedConditionFilter && !condLower.includes(normalizedConditionFilter)) {
-      continue;
-    }
-    if (
-      normalizedTypeFilter &&
-      !typeLower.includes(normalizedTypeFilter) &&
-      !fullText.includes(normalizedTypeFilter)
-    ) {
-      continue;
-    }
-    if (
-      normalizedCityFilter &&
-      !cityVariants.some((variant) => cityLower.includes(variant) || fullText.includes(variant))
-    ) {
-      continue;
-    }
-    if (typeof minPrice === "number" && Number.isFinite(minPrice) && minPrice > 0 && numericPrice < minPrice) {
-      continue;
-    }
-    if (typeof maxPrice === "number" && Number.isFinite(maxPrice) && maxPrice > 0 && numericPrice > maxPrice) {
-      continue;
-    }
+    if (category && catNorm !== normalizeText(category)) continue;
+    if (subcategory && !subcatNorm.includes(normalizeText(subcategory)) && !fullNorm.includes(normalizeText(subcategory))) continue;
+    if (type && !normalizeText(adType).includes(normalizeText(type)) && !fullNorm.includes(normalizeText(type))) continue;
+    if (activeCond && !normalizeText(adCond).includes(normalizeText(activeCond))) continue;
+    if (activeCity && !cityVariants.some((v) => locNorm.includes(v) || fullNorm.includes(v))) continue;
+    if (activeFuel && !fullNorm.includes(normalizeText(activeFuel))) continue;
+    if (activeTrans && !fullNorm.includes(normalizeText(activeTrans))) continue;
+    if (activeMin && (priceNum <= 0 || priceNum < activeMin)) continue;
+    if (activeMax && (priceNum <= 0 || priceNum > activeMax)) continue;
 
     let score = 0;
-    const reasons = [];
+    const matchedTerms = [];
 
-    if (queryTokens.length > 0) {
-      let matchedTokens = 0;
+    if (tokens.length > 0) {
+      let hits = 0;
+      const candidateWords = fullNorm.split(/\s+/).filter((w) => w.length >= 4 && /^[a-z0-9]+$/.test(w));
 
-      if (titleLower.includes(normalizedQuery)) {
-        score += 55;
-        reasons.push("Exact Title Match");
-      } else if (
-        fullText.includes(normalizedQuery) ||
-        fullCompact.includes(compactAlnum(normalizedQuery))
-      ) {
-        score += 35;
-      }
-
-      for (const token of queryTokens) {
-        const variants = expandSearchToken(token);
-        let tokenScore = 0;
-
-        for (const variant of variants) {
-          const weight = variant === token ? 1 : 0.78;
-          const compactVariant = variant.replace(/\s+/g, "");
-
-          if (titleLower.includes(variant)) {
-            tokenScore = Math.max(tokenScore, Math.round(30 * weight));
-          } else if (catLower.includes(variant) || subcatLower.includes(variant)) {
-            tokenScore = Math.max(tokenScore, Math.round(22 * weight));
-          } else if (cityLower.includes(variant)) {
-            tokenScore = Math.max(tokenScore, Math.round(22 * weight));
-          } else if (descLower.includes(variant)) {
-            tokenScore = Math.max(tokenScore, Math.round(14 * weight));
-          } else if (compactVariant.length >= 4 && fullCompact.includes(compactVariant)) {
-            tokenScore = Math.max(tokenScore, Math.round(16 * weight));
+      for (const token of tokens) {
+        let best = 0;
+        let matchedWord = "";
+        for (const variant of expandToken(token)) {
+          if (titleNorm.includes(variant)) {
+            if (30 > best) { best = 30; matchedWord = variant; }
+          } else if (normalizeText(specs).includes(variant)) {
+            if (22 > best) { best = 22; matchedWord = variant; }
+          } else if (catNorm.includes(variant) || subcatNorm.includes(variant) || locNorm.includes(variant)) {
+            if (18 > best) { best = 18; matchedWord = variant; }
+          } else if (fullNorm.includes(variant)) {
+            if (14 > best) { best = 14; matchedWord = variant; }
           }
         }
-
-        if (tokenScore > 0) {
-          matchedTokens += 1;
-          score += tokenScore;
+        if (best === 0 && /^[a-z][a-z0-9]{3,}$/.test(token)) {
+          const maxDist = token.length >= 6 ? 2 : 1;
+          for (const w of candidateWords) {
+            if (editDistance(token, w) <= maxDist) {
+              best = 14;
+              matchedWord = w;
+              break;
+            }
+          }
+        }
+        if (best > 0) {
+          hits += 1;
+          score += best;
+          if (matchedWord) matchedTerms.push(matchedWord);
         }
       }
 
-      if (matchedTokens === 0) {
-        continue;
-      }
-
-      if (matchedTokens === queryTokens.length && queryTokens.length > 1) {
-        score += 22;
-      }
+      if (hits === 0) continue;
+      if (hits === tokens.length && tokens.length > 1) score += 20;
     }
 
     if (ad.featured) score += 3;
-    if (ad.status === "sold") score = Math.max(1, score - 12);
-
-    const maxPossible = Math.max(45, queryTokens.length * 30 + 35);
-    const matchPercentage =
-      score > 0 ? Math.min(99, Math.max(38, Math.round((score / maxPossible) * 100))) : 0;
-
-    scoredResults.push({
+    results.push({
       ad,
-      resolvedTitle,
-      resolvedCategory,
-      resolvedSubcategory,
-      numericPrice,
-      matchScore: score,
-      matchPercentage,
-      matchReasons: Array.from(new Set(reasons)).slice(0, 3),
+      priceNum,
+      score,
+      matchedTerms: Array.from(new Set(matchedTerms)),
     });
   }
 
-  scoredResults.sort((a, b) => {
-    if (sort === "price-low") {
-      return (a.numericPrice || Number.MAX_SAFE_INTEGER) - (b.numericPrice || Number.MAX_SAFE_INTEGER);
-    }
-    if (sort === "price-high") {
-      return b.numericPrice - a.numericPrice;
-    }
-    if (sort === "newest") {
-      return getAdTimestamp(b.ad) - getAdTimestamp(a.ad);
-    }
-    if (queryTokens.length > 0 && b.matchScore !== a.matchScore) {
-      return b.matchScore - a.matchScore;
-    }
+  results.sort((a, b) => {
+    if (sort === "price-low") return (a.priceNum || Infinity) - (b.priceNum || Infinity);
+    if (sort === "price-high") return b.priceNum - a.priceNum;
+    if (sort === "newest") return getAdTime(b.ad) - getAdTime(a.ad);
+    if (tokens.length > 0 && b.score !== a.score) return b.score - a.score;
     const featDiff = Number(Boolean(b.ad.featured)) - Number(Boolean(a.ad.featured));
     if (featDiff !== 0) return featDiff;
-    return getAdTimestamp(b.ad) - getAdTimestamp(a.ad);
+    return getAdTime(b.ad) - getAdTime(a.ad);
   });
 
-  return scoredResults;
-}
+  // Merge default categories + any custom categories found in Firestore ads dynamically
+  const categorySet = new Set(DEFAULT_MARKETPLACE_CATEGORIES);
+  const categoryCounts = {};
+  for (const ad of ads) {
+    if (ad.category) {
+      categorySet.add(ad.category);
+      categoryCounts[ad.category] = (categoryCounts[ad.category] || 0) + 1;
+    }
+  }
+  const categories = Array.from(categorySet);
 
-export function getAutocompleteSuggestions(ads, query, maxAds = 6) {
-  const cleanQuery = normalizeSearchText(query);
-  if (!cleanQuery) {
-    return { categories: [], brands: [], locations: [], ads: [] };
+  let didYouMean = null;
+  if (results.length === 0 && tokens.length > 0) {
+    const vocab = new Set(["toyota", "hyundai", "suzuki", "byd", "hiace", "corolla", "elantra", "iphone", "samsung", "villa", "bole"]);
+    ads.forEach((ad) => {
+      normalizeText(`${ad.title || ""} ${ad.makeModel || ""}`).split(/\s+/).forEach((w) => {
+        if (/^[a-z]{4,}$/.test(w)) vocab.add(w);
+      });
+    });
+    let changed = false;
+    const fixed = tokens.map((t) => {
+      if (!/^[a-z]{4,}$/.test(t) || vocab.has(t)) return t;
+      for (const w of vocab) {
+        if (editDistance(t, w) <= (t.length >= 6 ? 2 : 1)) {
+          changed = true;
+          return w;
+        }
+      }
+      return t;
+    });
+    if (changed) didYouMean = fixed.join(" ");
   }
 
-  const tokens = cleanQuery.split(/\s+/).filter(Boolean);
+  return { results, intent, categories, categoryCounts, didYouMean };
+}
 
-  const matchedCategories = UNIFIED_CATEGORIES.filter((cat) => {
-    const haystack = normalizeSearchText(`${cat.id} ${cat.name} ${cat.amharic}`);
-    return tokens.some((token) =>
-      expandSearchToken(token).some((variant) => haystack.includes(variant))
-    );
+export function buildExternalMarketplaceLinks(rawQuery, city = "", category = "") {
+  const qParts = [String(rawQuery || "").trim(), city, category].filter(Boolean);
+  const fullQuery = qParts.join(" ").trim() || "Ethiopia marketplace";
+  const shortQuery = String(rawQuery || "").trim() || category || city || "Toyota";
+  const encodedFull = encodeURIComponent(fullQuery);
+  const encodedShort = encodeURIComponent(shortQuery);
+
+  const fbCitySlug = city && city.toLowerCase().includes("adama")
+    ? "adama"
+    : city && city.toLowerCase().includes("hawassa")
+      ? "hawassa"
+      : "addisababa";
+
+  return [
+    {
+      id: "facebook",
+      name: "Facebook Marketplace",
+      subtitle: "Live Ethiopia listings on Meta",
+      url: `https://www.facebook.com/marketplace/${fbCitySlug}/search/?query=${encodedShort}`,
+    },
+    {
+      id: "mekinanet",
+      name: "MekinaNet",
+      subtitle: "Ethiopian cars & vehicles",
+      url: `https://www.google.com/search?q=${encodeURIComponent(`site:mekinanet.com ${fullQuery}`)}`,
+    },
+    {
+      id: "gari",
+      name: "Gari.et",
+      subtitle: "Ethiopian automotive market",
+      url: `https://www.google.com/search?q=${encodeURIComponent(`site:gari.et ${fullQuery}`)}`,
+    },
+    {
+      id: "jiji",
+      name: "Jiji Ethiopia",
+      subtitle: "All categories across Ethiopia",
+      url: `https://jiji.com.et/search?query=${encodedFull}`,
+    },
+    {
+      id: "qefira",
+      name: "Qefira",
+      subtitle: "Real estate, cars & electronics",
+      url: `https://www.google.com/search?q=${encodeURIComponent(`site:qefira.com ${fullQuery}`)}`,
+    },
+    {
+      id: "telegram",
+      name: "Telegram Channels",
+      subtitle: "Ethiopian Telegram buy/sell posts",
+      url: `https://www.google.com/search?q=${encodeURIComponent(`site:t.me Ethiopia ${fullQuery}`)}`,
+    },
+  ];
+}
+
+export function getHomeSuggestions(ads, query, limit = 5) {
+  const clean = normalizeText(query);
+  if (!clean) return { categories: [], locations: [], ads: [] };
+
+  const tokens = clean.split(/\s+/).filter(Boolean);
+  const allCats = Array.from(
+    new Set([...DEFAULT_MARKETPLACE_CATEGORIES, ...ads.map((a) => a.category).filter(Boolean)])
+  );
+
+  const matchingCategories = allCats.filter((cat) => {
+    const cNorm = normalizeText(cat);
+    return tokens.some((t) => expandToken(t).some((v) => cNorm.includes(v)));
   }).slice(0, 3);
 
-  const popularBrandKeywords = [
-    { label: "BYD Electric Cars", query: "BYD", category: "Cars" },
-    { label: "Toyota Vehicles", query: "Toyota", category: "Cars" },
-    { label: "Hyundai Vehicles", query: "Hyundai", category: "Cars" },
-    { label: "Suzuki Cars", query: "Suzuki", category: "Cars" },
-    { label: "Apple iPhone", query: "iPhone", category: "Electronics" },
-    { label: "Samsung Galaxy", query: "Samsung", category: "Electronics" },
-    { label: "Granite & Marble", query: "Granite", category: "Building Materials" },
-    { label: "Villas & Condos", query: "Villa", category: "Houses" },
-  ];
-
-  const matchedBrands = popularBrandKeywords
-    .filter((item) => {
-      const target = normalizeSearchText(`${item.label} ${item.query} ${item.category}`);
-      return tokens.some((token) =>
-        expandSearchToken(token).some((variant) => target.includes(variant))
-      );
+  const matchingLocations = [...ETHIOPIA_CITIES.map((c) => c.name), ...ADDIS_AREAS.map((a) => a.name)]
+    .filter((loc, idx, arr) => arr.indexOf(loc) === idx)
+    .filter((loc) => {
+      const lNorm = normalizeText(loc);
+      return tokens.some((t) => expandToken(t).some((v) => lNorm.includes(v)));
     })
     .slice(0, 3);
 
-  const locationSuggestions = [
-    { label: "Addis Ababa (አዲስ አበባ)", query: "Addis Ababa" },
-    { label: "Bole • Summit • CMC (ቦሌ)", query: "Bole" },
-    { label: "Adama / Nazret (አዳማ)", query: "Adama" },
-    { label: "Hawassa (ሀዋሳ)", query: "Hawassa" },
-    { label: "Bahir Dar (ባህር ዳር)", query: "Bahir Dar" },
-    { label: "Dire Dawa (ድሬዳዋ)", query: "Dire Dawa" },
-    { label: "Mekelle (መቐለ)", query: "Mekelle" },
-  ];
-
-  const matchedLocations = locationSuggestions
-    .filter((loc) => {
-      const target = normalizeSearchText(`${loc.label} ${loc.query}`);
-      return tokens.some((token) =>
-        expandSearchToken(token).some((variant) => target.includes(variant))
-      );
-    })
-    .slice(0, 2);
-
-  const rankedAds = searchMarketplaceAds(ads || [], { query, sort: "relevance" }).slice(0, maxAds);
-
-  return {
-    categories: matchedCategories,
-    brands: matchedBrands,
-    locations: matchedLocations,
-    ads: rankedAds,
-  };
+  const rankedAds = searchAds(ads, { query, sort: "relevance" }).results.slice(0, limit);
+  return { categories: matchingCategories, locations: matchingLocations, ads: rankedAds };
 }
