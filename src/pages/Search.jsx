@@ -1,21 +1,50 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "../firebase/firebase";
 import {
   ETHIOPIA_CITIES,
   buildExternalMarketplaceLinks,
+  getHomeSuggestions,
+  parsePrice,
   searchAds,
 } from "../utils/searchEngine";
 import "./Search.css";
+
+const RECENT_STORAGE_KEY = "yg_recent_searches";
 
 const SAMPLE_QUERIES = [
   "Toyota HiAce Diesel",
   "2022 Hyundai Bole under 6M",
   "hiace ናፍጣ",
   "Villa Bole",
-  "iPhone",
+  "ለቤተሰብ የሚሆን ቶዮታ መኪና አዲስ አበባ",
 ];
+
+const QUICK_ADDIS_AREAS = ["Bole", "Summit", "CMC", "Ayat", "Lebu", "Sarbet", "Kazanchis"];
+
+function loadRecentSearches() {
+  try {
+    const raw = localStorage.getItem(RECENT_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string").slice(0, 6) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentSearch(term) {
+  const clean = String(term || "").trim();
+  if (!clean) return loadRecentSearches();
+  try {
+    const prev = loadRecentSearches().filter((x) => x.toLowerCase() !== clean.toLowerCase());
+    const next = [clean, ...prev].slice(0, 6);
+    localStorage.setItem(RECENT_STORAGE_KEY, JSON.stringify(next));
+    return next;
+  } catch {
+    return [];
+  }
+}
 
 function HighlightText({ text, terms }) {
   const value = String(text || "");
@@ -63,9 +92,49 @@ function AdImage({ src, alt }) {
   );
 }
 
+function resizeImageFileToBase64(file, maxEdge = 1024) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read image file."));
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      const img = new Image();
+      img.onerror = () => reject(new Error("Invalid image format."));
+      img.onload = () => {
+        const scale = Math.min(1, maxEdge / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve({ base64: dataUrl, mimeType: file.type || "image/jpeg" });
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL("image/jpeg", 0.84);
+        resolve({ base64: compressed, mimeType: "image/jpeg" });
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function formatCompactEtb(num) {
+  if (!num || num <= 0) return "0";
+  if (num >= 1000000) return `${(num / 1000000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (num >= 1000) return `${Math.round(num / 1000)}K`;
+  return num.toLocaleString("en-US");
+}
+
 export default function Search() {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const inputRef = useRef(null);
+  const searchBoxRef = useRef(null);
+  const photoInputRef = useRef(null);
 
   const [ads, setAds] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -76,14 +145,26 @@ export default function Search() {
   const [subcategory, setSubcategory] = useState(searchParams.get("subcategory") || "");
   const [type, setType] = useState(searchParams.get("type") || "");
   const [city, setCity] = useState(searchParams.get("city") || "");
+  const [subcity, setSubcity] = useState(searchParams.get("subcity") || "");
   const [condition, setCondition] = useState(searchParams.get("condition") || "");
   const [fuelType, setFuelType] = useState(searchParams.get("fuel") || "");
   const [transmission, setTransmission] = useState(searchParams.get("transmission") || "");
   const [minPrice, setMinPrice] = useState(searchParams.get("minPrice") || "");
   const [maxPrice, setMaxPrice] = useState(searchParams.get("maxPrice") || "");
+  const [minYear, setMinYear] = useState(searchParams.get("minYear") || "");
   const [sort, setSort] = useState(searchParams.get("sort") || "relevance");
   const [useIntent, setUseIntent] = useState(true);
   const [viewMode, setViewMode] = useState("grid");
+
+  // Instant autocomplete & history state
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [recentSearches, setRecentSearches] = useState(() => loadRecentSearches());
+
+  // Silent backend AI capability state (auto-enabled only when server/worker supports JSON AI routes)
+  const [aiCapabilities, setAiCapabilities] = useState({ aiSearch: false, imageSearch: false });
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState("");
+  const [aiState, setAiState] = useState(null);
 
   // Sync URL query params when navigating from Home categories or browser history
   useEffect(() => {
@@ -94,15 +175,40 @@ export default function Search() {
     setSubcategory(searchParams.get("subcategory") || "");
     setType(searchParams.get("type") || "");
     setCity(searchParams.get("city") || "");
+    setSubcity(searchParams.get("subcity") || "");
     setCondition(searchParams.get("condition") || "");
     setFuelType(searchParams.get("fuel") || "");
     setTransmission(searchParams.get("transmission") || "");
     setMinPrice(searchParams.get("minPrice") || "");
     setMaxPrice(searchParams.get("maxPrice") || "");
+    setMinYear(searchParams.get("minYear") || "");
     setSort(searchParams.get("sort") || "relevance");
   }, [searchParams]);
 
-  // Press `/` anywhere to focus search input
+  // Silently check if backend AI routes are available on this host
+  useEffect(() => {
+    let active = true;
+    fetch("/api/ai-capabilities")
+      .then(async (res) => {
+        const ct = res.headers.get("content-type") || "";
+        if (!res.ok || !ct.includes("application/json")) return null;
+        return res.json();
+      })
+      .then((data) => {
+        if (active && data) {
+          setAiCapabilities({
+            aiSearch: Boolean(data.aiSearch),
+            imageSearch: Boolean(data.imageSearch),
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Press `/` anywhere to focus search input & click outside closes suggestions dropdown
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === "/") {
@@ -110,11 +216,23 @@ export default function Search() {
         if (tag !== "input" && tag !== "textarea" && tag !== "select") {
           e.preventDefault();
           inputRef.current?.focus();
+          setDropdownOpen(true);
         }
+      } else if (e.key === "Escape") {
+        setDropdownOpen(false);
+      }
+    };
+    const onOutside = (e) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target)) {
+        setDropdownOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onOutside);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onOutside);
+    };
   }, []);
 
   // Load ads from Firebase Firestore
@@ -146,11 +264,13 @@ export default function Search() {
       subcategory: overrides.subcategory !== undefined ? overrides.subcategory : subcategory,
       type: overrides.type !== undefined ? overrides.type : type,
       city: overrides.city !== undefined ? overrides.city : city,
+      subcity: overrides.subcity !== undefined ? overrides.subcity : subcity,
       condition: overrides.condition !== undefined ? overrides.condition : condition,
       fuel: overrides.fuel !== undefined ? overrides.fuel : fuelType,
       transmission: overrides.transmission !== undefined ? overrides.transmission : transmission,
       minPrice: overrides.minPrice !== undefined ? overrides.minPrice : minPrice,
       maxPrice: overrides.maxPrice !== undefined ? overrides.maxPrice : maxPrice,
+      minYear: overrides.minYear !== undefined ? overrides.minYear : minYear,
       sort: overrides.sort !== undefined ? overrides.sort : sort,
     };
     const params = new URLSearchParams();
@@ -160,7 +280,7 @@ export default function Search() {
     setSearchParams(params, { replace: true });
   };
 
-  const { results, intent, categories, categoryCounts, didYouMean } = useMemo(
+  const localSearch = useMemo(
     () =>
       searchAds(ads, {
         query: committedQuery,
@@ -168,11 +288,13 @@ export default function Search() {
         subcategory,
         type,
         city,
+        subcity,
         condition,
         fuelType,
         transmission,
         minPrice: minPrice ? Number(minPrice) : undefined,
         maxPrice: maxPrice ? Number(maxPrice) : undefined,
+        minYear: minYear ? Number(minYear) : undefined,
         sort,
         useIntent,
       }),
@@ -183,28 +305,208 @@ export default function Search() {
       subcategory,
       type,
       city,
+      subcity,
       condition,
       fuelType,
       transmission,
       minPrice,
       maxPrice,
+      minYear,
       sort,
       useIntent,
     ]
   );
 
+  // Instant suggestions as user types
+  const liveSuggestions = useMemo(() => {
+    if (!queryInput.trim()) return { categories: [], locations: [], queries: [], ads: [] };
+    return getHomeSuggestions(ads, queryInput, 4);
+  }, [ads, queryInput]);
+
+  // Use AI-ranked results when AI search or Photo search is active, respecting sidebar facets
+  const displayedResults = useMemo(() => {
+    if (!aiState) return localSearch.results;
+
+    const adById = new Map(ads.map((a) => [a.id, a]));
+    const items = (aiState.items || [])
+      .map((entry) => {
+        const ad = entry.ad || adById.get(entry.id);
+        if (!ad) return null;
+        return {
+          ad,
+          priceNum: parsePrice(ad.price),
+          score: entry.score || 100,
+          matchedTerms: [],
+          matchReasons: entry.reason ? [entry.reason] : [],
+        };
+      })
+      .filter(Boolean);
+
+    return items.filter(({ ad, priceNum }) => {
+      if (category && String(ad.category || "").toLowerCase() !== category.toLowerCase()) return false;
+      if (subcategory && !String(ad.subcategory || "").toLowerCase().includes(subcategory.toLowerCase())) return false;
+      if (city && !`${ad.city || ""} ${ad.subcity || ""}`.toLowerCase().includes(city.toLowerCase())) return false;
+      if (subcity && !`${ad.subcity || ""} ${ad.city || ""}`.toLowerCase().includes(subcity.toLowerCase())) return false;
+      if (condition && !String(ad.condition || "").toLowerCase().includes(condition.toLowerCase())) return false;
+      if (fuelType && !JSON.stringify(ad).toLowerCase().includes(fuelType.toLowerCase())) return false;
+      if (transmission && !JSON.stringify(ad).toLowerCase().includes(transmission.toLowerCase())) return false;
+      if (minPrice && (priceNum <= 0 || priceNum < Number(minPrice))) return false;
+      if (maxPrice && (priceNum <= 0 || priceNum > Number(maxPrice))) return false;
+      return true;
+    });
+  }, [aiState, localSearch.results, ads, category, subcategory, city, subcity, condition, fuelType, transmission, minPrice, maxPrice]);
+
+  const activeMarketStats = useMemo(() => {
+    if (!aiState) return localSearch.marketStats;
+    const priced = displayedResults.map((r) => r.priceNum).filter((p) => p > 0).sort((a, b) => a - b);
+    if (!priced.length) return null;
+    return {
+      count: priced.length,
+      min: priced[0],
+      max: priced[priced.length - 1],
+      avg: Math.round(priced.reduce((sum, v) => sum + v, 0) / priced.length),
+    };
+  }, [aiState, localSearch.marketStats, displayedResults]);
+
+  const externalQueryText = aiState?.externalQuery || committedQuery || queryInput;
   const externalLinks = useMemo(
-    () => buildExternalMarketplaceLinks(committedQuery || queryInput, city, category),
-    [committedQuery, queryInput, city, category]
+    () => buildExternalMarketplaceLinks(externalQueryText, city || subcity, category),
+    [externalQueryText, city, subcity, category]
   );
 
   const handleSearch = (e, override) => {
     if (e) e.preventDefault();
     const q = (typeof override === "string" ? override : queryInput).trim();
+    setDropdownOpen(false);
+    setAiState(null);
+    setAiError("");
     setQueryInput(q);
     setCommittedQuery(q);
     setUseIntent(true);
+    if (q) setRecentSearches(saveRecentSearch(q));
     syncParams({ search: q });
+  };
+
+  const handleAiTextSearch = async () => {
+    const q = queryInput.trim();
+    if (!q) {
+      setAiError("Type a question or phrase first to run AI Search.");
+      return;
+    }
+
+    setDropdownOpen(false);
+    setAiLoading(true);
+    setAiError("");
+    setCommittedQuery(q);
+    setRecentSearches(saveRecentSearch(q));
+    syncParams({ search: q });
+
+    try {
+      const resp = await fetch("/api/ai-search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: q, ads }),
+      });
+
+      const contentType = resp.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        setAiState(null);
+        setAiLoading(false);
+        return;
+      }
+
+      const data = await resp.json();
+      if (!resp.ok || !data?.aiResult) {
+        throw new Error(data?.error || "AI search request failed.");
+      }
+
+      const aiResult = data.aiResult;
+      const items = (aiResult.matchedAdIds || []).map((m) => ({
+        id: m.id,
+        score: m.relevanceScore || 90,
+        reason: m.reason || "",
+      }));
+
+      setAiState({
+        mode: "text",
+        summary: aiResult.understoodSummary || `AI understood: "${q}"`,
+        externalQuery: aiResult.externalSearchQuery || aiResult.searchQuery || q,
+        items,
+      });
+
+      if (aiResult.category && !category) setCategory(aiResult.category);
+      if (aiResult.city && !city) setCity(aiResult.city);
+    } catch (err) {
+      setAiError(err?.message || "Could not complete AI search.");
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handlePhotoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setDropdownOpen(false);
+    setAiLoading(true);
+    setAiError("");
+
+    try {
+      const { base64, mimeType } = await resizeImageFileToBase64(file);
+      const resp = await fetch("/api/image-search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageBase64: base64, mimeType, ads }),
+      });
+
+      const contentType = resp.headers.get("content-type") || "";
+      if (!contentType.includes("application/json")) {
+        throw new Error("Photo search requires the AI backend server.");
+      }
+
+      const data = await resp.json();
+      if (!resp.ok || !data?.analysis) {
+        throw new Error(data?.error || "AI photo search failed.");
+      }
+
+      const { analysis, exactQuery, matches = [] } = data;
+      const items = matches.map((m) => ({
+        id: m.ad?.id,
+        ad: m.ad,
+        score: m.matchScore || m.matchPercentage || 90,
+        reason:
+          Array.isArray(m.matchReasons) && m.matchReasons.length > 0
+            ? m.matchReasons.slice(0, 2).join(" · ")
+            : "Visual match",
+      }));
+
+      const detectedLabel =
+        [analysis.year, analysis.brand, analysis.model].filter(Boolean).join(" ") ||
+        exactQuery ||
+        analysis.category;
+
+      setQueryInput(exactQuery || detectedLabel || "");
+      setCommittedQuery(exactQuery || detectedLabel || "");
+      setAiState({
+        mode: "photo",
+        photoPreview: base64,
+        summary: `Photo identified: ${detectedLabel}${analysis.category ? ` (${analysis.category})` : ""}`,
+        externalQuery: exactQuery || detectedLabel,
+        items,
+      });
+    } catch (err) {
+      setAiError(err?.message || "Photo search failed. Try a clearer photo.");
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const clearRecentSearches = () => {
+    try {
+      localStorage.removeItem(RECENT_STORAGE_KEY);
+    } catch {}
+    setRecentSearches([]);
   };
 
   const resetAll = () => {
@@ -214,13 +516,17 @@ export default function Search() {
     setSubcategory("");
     setType("");
     setCity("");
+    setSubcity("");
     setCondition("");
     setFuelType("");
     setTransmission("");
     setMinPrice("");
     setMaxPrice("");
+    setMinYear("");
     setSort("relevance");
     setUseIntent(true);
+    setAiState(null);
+    setAiError("");
     setSearchParams({}, { replace: true });
   };
 
@@ -236,7 +542,7 @@ export default function Search() {
     },
     subcategory && {
       key: "subcategory",
-      label: `Subcategory: ${subcategory}`,
+      label: `Type: ${subcategory}`,
       clear: () => {
         setSubcategory("");
         syncParams({ subcategory: "" });
@@ -244,10 +550,18 @@ export default function Search() {
     },
     city && {
       key: "city",
-      label: `Location: ${city}`,
+      label: `City: ${city}`,
       clear: () => {
         setCity("");
         syncParams({ city: "" });
+      },
+    },
+    subcity && {
+      key: "subcity",
+      label: `Area: ${subcity}`,
+      clear: () => {
+        setSubcity("");
+        syncParams({ subcity: "" });
       },
     },
     condition && {
@@ -274,9 +588,19 @@ export default function Search() {
         syncParams({ transmission: "" });
       },
     },
+    minYear && {
+      key: "minYear",
+      label: `Year: ${minYear}+`,
+      clear: () => {
+        setMinYear("");
+        syncParams({ minYear: "" });
+      },
+    },
     (minPrice || maxPrice) && {
       key: "price",
-      label: `Budget: ${minPrice || "0"} - ${maxPrice || "Any"} ETB`,
+      label: `Budget: ${minPrice ? formatCompactEtb(Number(minPrice)) : "0"} - ${
+        maxPrice ? formatCompactEtb(Number(maxPrice)) : "Any"
+      } ETB`,
       clear: () => {
         setMinPrice("");
         setMaxPrice("");
@@ -285,60 +609,269 @@ export default function Search() {
     },
   ].filter(Boolean);
 
+  const showSuggestionsBox =
+    dropdownOpen &&
+    (queryInput.trim()
+      ? liveSuggestions.categories.length > 0 ||
+        liveSuggestions.locations.length > 0 ||
+        liveSuggestions.queries.length > 0 ||
+        liveSuggestions.ads.length > 0
+      : recentSearches.length > 0);
+
   return (
     <div className="yg-search-page">
       <div className="yg-search-container">
         <header className="yg-search-header">
           <div className="yg-search-header-top">
             <h1>Marketplace Search</h1>
-            <span className="yg-indexed-count">{ads.length} listings</span>
+            <span className="yg-indexed-count">{ads.length} live listings</span>
           </div>
           <p className="yg-search-subtitle">
-            Search in English or Amharic by model, location, specs, or budget (press / to focus).
+            Smart bilingual search in English &amp; Amharic with instant price, year, area, and spec understanding.
           </p>
 
-          <form className="yg-search-form" onSubmit={handleSearch}>
-            <div className="yg-search-input-wrap">
-              <input
-                ref={inputRef}
-                type="text"
-                className="yg-search-input"
-                value={queryInput}
-                onChange={(e) => setQueryInput(e.target.value)}
-                placeholder="Search cars, houses, spare parts, locations, or budget..."
-              />
-              {queryInput && (
+          <div className="yg-search-box-wrap" ref={searchBoxRef}>
+            <form className="yg-search-form" onSubmit={handleSearch}>
+              <div className="yg-search-input-wrap">
+                <input
+                  ref={inputRef}
+                  type="text"
+                  className="yg-search-input"
+                  value={queryInput}
+                  onFocus={() => setDropdownOpen(true)}
+                  onChange={(e) => {
+                    setQueryInput(e.target.value);
+                    setDropdownOpen(true);
+                  }}
+                  placeholder="Try '2022 Hyundai Bole under 6M', 'hiace ናፍጣ', or press '/'..."
+                />
+                {queryInput && (
+                  <button
+                    type="button"
+                    className="yg-clear-btn"
+                    onClick={() => handleSearch(null, "")}
+                    aria-label="Clear search"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+              <button type="submit" className="yg-submit-btn">
+                Search
+              </button>
+              {aiCapabilities.aiSearch && (
                 <button
                   type="button"
-                  className="yg-clear-btn"
-                  onClick={() => handleSearch(null, "")}
-                  aria-label="Clear search"
+                  className="yg-ai-btn"
+                  onClick={handleAiTextSearch}
+                  disabled={aiLoading || !queryInput.trim()}
                 >
-                  ×
+                  {aiLoading ? "Thinking..." : "✨ AI Search"}
                 </button>
               )}
-            </div>
-            <button type="submit" className="yg-submit-btn">
-              Search
-            </button>
-          </form>
+              {aiCapabilities.imageSearch && (
+                <label className="yg-photo-btn">
+                  <input
+                    ref={photoInputRef}
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    disabled={aiLoading}
+                    onChange={handlePhotoUpload}
+                  />
+                  <span>📷 Photo</span>
+                </label>
+              )}
+            </form>
 
-          {useIntent && intent.badges.length > 0 ? (
+            {showSuggestionsBox && (
+              <div className="yg-suggest-dropdown" role="listbox">
+                {!queryInput.trim() && recentSearches.length > 0 && (
+                  <div className="yg-suggest-section">
+                    <div className="yg-suggest-head">
+                      <span>Recent Searches</span>
+                      <button
+                        type="button"
+                        className="yg-link-btn"
+                        onClick={clearRecentSearches}
+                      >
+                        Clear history
+                      </button>
+                    </div>
+                    <div className="yg-suggest-chips">
+                      {recentSearches.map((term) => (
+                        <button
+                          key={term}
+                          type="button"
+                          className="yg-suggest-chip"
+                          onClick={() => handleSearch(null, term)}
+                        >
+                          {term}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {queryInput.trim() && (
+                  <>
+                    {(liveSuggestions.categories.length > 0 ||
+                      liveSuggestions.locations.length > 0 ||
+                      liveSuggestions.queries.length > 0) && (
+                      <div className="yg-suggest-section">
+                        <div className="yg-suggest-head">
+                          <span>Quick Matches</span>
+                        </div>
+                        <div className="yg-suggest-chips">
+                          {liveSuggestions.categories.map((cat) => (
+                            <button
+                              key={`cat-${cat}`}
+                              type="button"
+                              className="yg-suggest-chip"
+                              onClick={() => {
+                                setDropdownOpen(false);
+                                setCategory(cat);
+                                setSubcategory("");
+                                syncParams({ category: cat, subcategory: "" });
+                              }}
+                            >
+                              Category: {cat}
+                            </button>
+                          ))}
+                          {liveSuggestions.locations.map((loc) => (
+                            <button
+                              key={`loc-${loc}`}
+                              type="button"
+                              className="yg-suggest-chip"
+                              onClick={() => {
+                                setDropdownOpen(false);
+                                setCity(loc);
+                                syncParams({ city: loc });
+                              }}
+                            >
+                              Location: {loc}
+                            </button>
+                          ))}
+                          {liveSuggestions.queries.map((q) => (
+                            <button
+                              key={`q-${q}`}
+                              type="button"
+                              className="yg-suggest-chip"
+                              onClick={() => handleSearch(null, q)}
+                            >
+                              {q}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {liveSuggestions.ads.length > 0 && (
+                      <div className="yg-suggest-section">
+                        <div className="yg-suggest-head">
+                          <span>Top Matching Listings</span>
+                        </div>
+                        {liveSuggestions.ads.map(({ ad, priceNum }) => {
+                          const thumb =
+                            Array.isArray(ad.images) && ad.images.length > 0
+                              ? ad.images[0]
+                              : ad.image || "";
+                          return (
+                            <button
+                              key={ad.id}
+                              type="button"
+                              className="yg-suggest-item"
+                              onClick={() => {
+                                setDropdownOpen(false);
+                                navigate(`/ad/${ad.id}`);
+                              }}
+                            >
+                              {thumb ? (
+                                <img src={thumb} alt="" className="yg-suggest-thumb" />
+                              ) : (
+                                <div className="yg-suggest-thumb yg-suggest-thumb-empty" />
+                              )}
+                              <div className="yg-suggest-info">
+                                <div className="yg-suggest-title">
+                                  {ad.title || "Untitled Listing"}
+                                </div>
+                                <div className="yg-suggest-meta">
+                                  {[ad.category, ad.subcity || ad.city]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                </div>
+                              </div>
+                              <div className="yg-suggest-price">
+                                {priceNum > 0
+                                  ? `ETB ${priceNum.toLocaleString("en-US")}`
+                                  : "Contact"}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {aiError && (
+            <div className="yg-ai-error">
+              <span>{aiError}</span>
+              <button
+                type="button"
+                className="yg-link-btn"
+                onClick={() => setAiError("")}
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {aiState ? (
+            <div className="yg-ai-banner">
+              <div className="yg-ai-banner-main">
+                {aiState.photoPreview && (
+                  <img
+                    src={aiState.photoPreview}
+                    alt="Uploaded search"
+                    className="yg-ai-thumb"
+                  />
+                )}
+                <span>
+                  <strong>
+                    {aiState.mode === "photo" ? "AI Photo Match:" : "AI Smart Search:"}
+                  </strong>{" "}
+                  {aiState.summary}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="yg-link-btn"
+                onClick={() => setAiState(null)}
+              >
+                Back to smart search
+              </button>
+            </div>
+          ) : useIntent && localSearch.intent.badges.length > 0 ? (
             <div className="yg-intent-bar">
               <span>
-                <strong>Understood:</strong> {intent.badges.join(" · ")}
+                <strong>Smart Understanding:</strong>{" "}
+                {localSearch.intent.badges.join(" · ")}
               </span>
               <button
                 type="button"
                 className="yg-link-btn"
                 onClick={() => setUseIntent(false)}
               >
-                Search literal text instead
+                Search literal words instead
               </button>
             </div>
           ) : !committedQuery ? (
             <div className="yg-quick-samples">
-              <span>Popular searches:</span>
+              <span>Try searching:</span>
               {SAMPLE_QUERIES.map((q) => (
                 <button
                   key={q}
@@ -376,7 +909,7 @@ export default function Search() {
                 <span>All Categories</span>
                 <span className="yg-count">{ads.length}</span>
               </button>
-              {categories.map((cat) => (
+              {localSearch.categories.map((cat) => (
                 <button
                   key={cat}
                   type="button"
@@ -392,13 +925,36 @@ export default function Search() {
                   }}
                 >
                   <span>{cat}</span>
-                  <span className="yg-count">{categoryCounts[cat] || 0}</span>
+                  <span className="yg-count">
+                    {localSearch.categoryCounts[cat] || 0}
+                  </span>
                 </button>
               ))}
             </div>
 
+            {localSearch.subcategories.length > 0 && (
+              <div className="yg-facet-group">
+                <p className="yg-facet-title">Subcategory / Type</p>
+                <select
+                  className="yg-select"
+                  value={subcategory}
+                  onChange={(e) => {
+                    setSubcategory(e.target.value);
+                    syncParams({ subcategory: e.target.value });
+                  }}
+                >
+                  <option value="">All Types</option>
+                  {localSearch.subcategories.map((sub) => (
+                    <option key={sub.name} value={sub.name}>
+                      {sub.name} ({sub.count})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div className="yg-facet-group">
-              <p className="yg-facet-title">City / Location</p>
+              <p className="yg-facet-title">City &amp; Area</p>
               <select
                 className="yg-select"
                 value={city}
@@ -414,6 +970,25 @@ export default function Search() {
                   </option>
                 ))}
               </select>
+              <div className="yg-chip-row yg-chip-row-spaced">
+                {QUICK_ADDIS_AREAS.map((area) => {
+                  const active = subcity.toLowerCase() === area.toLowerCase();
+                  return (
+                    <button
+                      key={area}
+                      type="button"
+                      className={`yg-filter-btn ${active ? "active" : ""}`}
+                      onClick={() => {
+                        const next = active ? "" : area;
+                        setSubcity(next);
+                        syncParams({ subcity: next });
+                      }}
+                    >
+                      {area}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="yg-facet-group">
@@ -469,6 +1044,29 @@ export default function Search() {
             </div>
 
             <div className="yg-facet-group">
+              <p className="yg-facet-title">Year (Vehicles)</p>
+              <div className="yg-chip-row">
+                {["2023", "2020", "2016", "2010"].map((yr) => {
+                  const active = minYear === yr;
+                  return (
+                    <button
+                      key={yr}
+                      type="button"
+                      className={`yg-filter-btn ${active ? "active" : ""}`}
+                      onClick={() => {
+                        const next = active ? "" : yr;
+                        setMinYear(next);
+                        syncParams({ minYear: next });
+                      }}
+                    >
+                      {yr}+
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="yg-facet-group">
               <p className="yg-facet-title">Condition</p>
               <div className="yg-chip-row">
                 {["New", "Used", "For Rent"].map((cond) => (
@@ -494,7 +1092,7 @@ export default function Search() {
             <div className="yg-facet-group">
               <p className="yg-facet-title">Fuel &amp; Transmission</p>
               <div className="yg-chip-row">
-                {["Diesel", "Petrol", "Electric"].map((f) => (
+                {["Diesel", "Petrol", "Electric", "Hybrid"].map((f) => (
                   <button
                     key={f}
                     type="button"
@@ -529,8 +1127,8 @@ export default function Search() {
           <main>
             <div className="yg-toolbar">
               <span>
-                <strong>{loading ? "..." : results.length}</strong>{" "}
-                {results.length === 1 ? "result" : "results"}
+                <strong>{loading || aiLoading ? "..." : displayedResults.length}</strong>{" "}
+                {displayedResults.length === 1 ? "result" : "results"}
                 {committedQuery ? ` for "${committedQuery}"` : ""}
               </span>
 
@@ -559,11 +1157,27 @@ export default function Search() {
                 >
                   <option value="relevance">Best Match</option>
                   <option value="newest">Newest First</option>
+                  <option value="year-new">Newest Year</option>
                   <option value="price-low">Price: Low to High</option>
                   <option value="price-high">Price: High to Low</option>
                 </select>
               </div>
             </div>
+
+            {!loading && activeMarketStats && activeMarketStats.count >= 2 && (
+              <div className="yg-market-bar">
+                <span className="yg-market-label">Market Price Guide:</span>
+                <span>
+                  Lowest <strong>ETB {formatCompactEtb(activeMarketStats.min)}</strong>
+                </span>
+                <span>
+                  Average <strong>ETB {formatCompactEtb(activeMarketStats.avg)}</strong>
+                </span>
+                <span>
+                  Highest <strong>ETB {formatCompactEtb(activeMarketStats.max)}</strong>
+                </span>
+              </div>
+            )}
 
             {activeFilters.length > 0 && (
               <div className="yg-active-bar">
@@ -584,25 +1198,27 @@ export default function Search() {
               </div>
             )}
 
-            {!loading && results.length === 0 && didYouMean && (
+            {!loading && !aiState && displayedResults.length === 0 && localSearch.didYouMean && (
               <div className="yg-toolbar">
                 <span>
                   Did you mean:{" "}
                   <button
                     type="button"
                     className="yg-link-btn"
-                    onClick={() => handleSearch(null, didYouMean)}
+                    onClick={() => handleSearch(null, localSearch.didYouMean)}
                   >
-                    {didYouMean}
+                    {localSearch.didYouMean}
                   </button>
                   ?
                 </span>
               </div>
             )}
 
-            {loading ? (
-              <div className="yg-empty">Loading listings...</div>
-            ) : results.length === 0 ? (
+            {loading || aiLoading ? (
+              <div className="yg-empty">
+                {aiLoading ? "Analyzing with Gemini AI..." : "Loading listings..."}
+              </div>
+            ) : displayedResults.length === 0 ? (
               <div className="yg-empty">
                 <p>No matching listings found.</p>
                 <button type="button" className="yg-submit-btn" onClick={resetAll}>
@@ -611,7 +1227,7 @@ export default function Search() {
               </div>
             ) : (
               <div className={viewMode === "grid" ? "yg-grid" : "yg-list"}>
-                {results.map(({ ad, priceNum, matchedTerms }) => {
+                {displayedResults.map(({ ad, priceNum, matchedTerms, matchReasons }) => {
                   const thumb =
                     Array.isArray(ad.images) && ad.images.length > 0
                       ? ad.images[0]
@@ -647,6 +1263,11 @@ export default function Search() {
                           />
                         </h3>
                         {specs && <p className="yg-card-specs">{specs}</p>}
+                        {matchReasons && matchReasons.length > 0 && (
+                          <p className="yg-card-ai-reason">
+                            {matchReasons.join(" · ")}
+                          </p>
+                        )}
                         <div className="yg-card-price">
                           <span>
                             {priceNum > 0
@@ -666,9 +1287,7 @@ export default function Search() {
             <section className="yg-external-panel">
               <div className="yg-external-head">
                 <h2>Search Other Ethiopian Marketplaces</h2>
-                <span>
-                  Open your exact search across external platforms
-                </span>
+                <span>Open your exact search across external platforms</span>
               </div>
               <div className="yg-external-grid">
                 {externalLinks.map((site) => (
