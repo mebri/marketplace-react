@@ -285,6 +285,7 @@ export function parseSearchIntent(rawQuery) {
   if (rangeMatch) {
     const lowRaw = parseFloat(rangeMatch[1].replace(/,/g, ""));
     const highRaw = parseFloat(rangeMatch[3].replace(/,/g, ""));
+    // Distinguish year ranges (e.g. 2018-2023) from price ranges
     if (!rangeMatch[2] && !rangeMatch[4] && lowRaw >= 1995 && highRaw <= 2030) {
       minYear = Math.round(lowRaw);
       maxYear = Math.round(highRaw);
@@ -410,7 +411,7 @@ export function parseSearchIntent(rawQuery) {
     badges.push("Condition: New");
   }
 
-  // 6. Soft Category Intent Detection
+  // 6. Soft Category Intent Detection (boosts matching category in relevance scoring)
   if (!inferredCategory) {
     if (/(?:car|cars|suv|sedan|hiace|toyota|hyundai|byd|suzuki|corolla|elantra|vitz|rav4|መኪና|ተሽከርካሪ|ቶዮታ|ሀይስ|ቪትዝ)/i.test(rawQuery)) {
       inferredCategory = "Cars";
@@ -541,6 +542,7 @@ export function searchAds(ads, filters = {}) {
       let hits = 0;
       const candidateWords = fullNorm.split(/\s+/).filter((w) => w.length >= 4 && /^[a-z0-9]+$/.test(w));
 
+      // Phrase match boost in title
       if (intent.cleanQuery.length >= 4 && titleNorm.includes(intent.cleanQuery)) {
         score += 35;
         matchReasons.push("Exact title match");
@@ -560,6 +562,7 @@ export function searchAds(ads, filters = {}) {
             if (14 > best) { best = 14; matchedWord = variant; }
           }
         }
+        // Prefix match fallback
         if (best === 0 && token.length >= 3) {
           const prefixHit = candidateWords.find((w) => w.startsWith(token));
           if (prefixHit) {
@@ -567,6 +570,7 @@ export function searchAds(ads, filters = {}) {
             matchedWord = prefixHit;
           }
         }
+        // Fuzzy typo tolerance
         if (best === 0 && /^[a-z][a-z0-9]{3,}$/.test(token)) {
           const maxDist = token.length >= 6 ? 2 : 1;
           for (const w of candidateWords) {
@@ -617,6 +621,7 @@ export function searchAds(ads, filters = {}) {
     return getAdTime(b.ad) - getAdTime(a.ad);
   });
 
+  // Dynamic facets: Categories + Subcategories + Market Price Analytics
   const categorySet = new Set(DEFAULT_MARKETPLACE_CATEGORIES);
   const categoryCounts = {};
   const subcategoryCounts = {};
@@ -671,55 +676,345 @@ export function searchAds(ads, filters = {}) {
   return { results, intent, categories, categoryCounts, subcategories, marketStats, didYouMean };
 }
 
-export function buildExternalMarketplaceLinks(rawQuery, city = "", category = "") {
-  const qParts = [String(rawQuery || "").trim(), city, category].filter(Boolean);
-  const fullQuery = qParts.join(" ").trim() || "Ethiopia marketplace";
-  const shortQuery = String(rawQuery || "").trim() || category || city || "Toyota";
-  const encodedFull = encodeURIComponent(fullQuery);
-  const encodedShort = encodeURIComponent(shortQuery);
+const AMHARIC_EXTERNAL_MAP = {
+  "መኪና": "car",
+  "መኪኖች": "cars",
+  "አውቶሞቢል": "car",
+  "ተሽከርካሪ": "vehicle",
+  "ቶዮታ": "Toyota",
+  "ቶዬታ": "Toyota",
+  "ኮሮላ": "Corolla",
+  "ራቭ4": "RAV4",
+  "ቪትዝ": "Vitz",
+  "ያሪስ": "Yaris",
+  "ሀይሉክስ": "Hilux",
+  "ሃይሉክስ": "Hilux",
+  "ፕራዶ": "Prado",
+  "ላንድ": "Land",
+  "ክሩዘር": "Cruiser",
+  "ካምሪ": "Camry",
+  "ሀይስ": "HiAce",
+  "ሀይአይስ": "HiAce",
+  "ሃይኤስ": "HiAce",
+  "ዶልፊን": "HiAce",
+  "ሚኒባስ": "minibus",
+  "ቫን": "van",
+  "ሂዩንዳይ": "Hyundai",
+  "ሀዩንዳይ": "Hyundai",
+  "ሃዩንዳይ": "Hyundai",
+  "ኤላንትራ": "Elantra",
+  "ኢላንትራ": "Elantra",
+  "ቱክሰን": "Tucson",
+  "ቱሰን": "Tucson",
+  "ክሬታ": "Creta",
+  "ሳንታፌ": "Santa Fe",
+  "ሱዙኪ": "Suzuki",
+  "ሱዚኪ": "Suzuki",
+  "ስዊፍት": "Swift",
+  "ዲዛየር": "Dzire",
+  "ድዛየር": "Dzire",
+  "አልቶ": "Alto",
+  "ኤርቲጋ": "Ertiga",
+  "ባይድ": "BYD",
+  "ቢዋይዲ": "BYD",
+  "ሲላየን": "Sealion",
+  "ሲገል": "Seagull",
+  "ቮልስዋገን": "Volkswagen",
+  "ፎልክስዋገን": "Volkswagen",
+  "ቮልክስዋገን": "Volkswagen",
+  "አይዲ": "ID4",
+  "ኢሱዙ": "Isuzu",
+  "ሲኖትራክ": "Sinotruk",
+  "ጭነት": "truck",
+  "ዳማስ": "Damas",
+  "ባጃጅ": "Bajaj",
+  "ኪያ": "Kia",
+  "ኒሳን": "Nissan",
+  "ሚትሱቢሺ": "Mitsubishi",
+  "ጂሊ": "Geely",
+  "ቼሪ": "Chery",
+  "ጄቱር": "Jetour",
+  "መርሴዲስ": "Mercedes",
+  "ሬንጅ": "Range",
+  "ሮቨር": "Rover",
+  "ናፍጣ": "diesel",
+  "ቤንዚን": "petrol",
+  "ሃይብሪድ": "hybrid",
+  "ኤሌክትሪክ": "electric",
+  "ቻርጅ": "electric",
+  "ማኑዋል": "manual",
+  "አውቶማቲክ": "automatic",
+  "ኦቶማቲክ": "automatic",
+  "አዲስ": "new",
+  "ያገለገለ": "used",
+  "ታርጋ": "plate",
+  "ኮድ": "code",
+  "ዲውቲ": "duty",
+  "ፍሪ": "free",
+  "ቤት": "house",
+  "ቤቶች": "houses",
+  "ቪላ": "villa",
+  "ኮንዶ": "condominium",
+  "ኮንዶሚኒየም": "condominium",
+  "አፓርታማ": "apartment",
+  "ግቢ": "compound",
+  "መኝታ": "bedroom",
+  "ስቱዲዮ": "studio",
+  "ኪራይ": "for rent",
+  "የሚከራይ": "for rent",
+  "ለኪራይ": "for rent",
+  "ሱቅ": "shop",
+  "ቢሮ": "office",
+  "መጋዘን": "warehouse",
+  "ስልክ": "phone",
+  "ሞባይል": "mobile phone",
+  "አይፎን": "iPhone",
+  "ሳምሰንግ": "Samsung",
+  "ላፕቶፕ": "laptop",
+  "ኮምፒውተር": "computer",
+  "አይፓድ": "iPad",
+  "ቴሌቪዥን": "TV",
+  "ቲቪ": "TV",
+  "ፍሪጅ": "fridge",
+  "ማጠቢያ": "washing machine",
+  "ምጣድ": "mitad",
+  "ጀነሬተር": "generator",
+  "ሶላር": "solar",
+  "ኢንቨርተር": "inverter",
+  "ባትሪ": "battery",
+  "ፈርኒቸር": "furniture",
+  "ሶፋ": "sofa",
+  "አልጋ": "bed",
+  "ፍራሽ": "mattress",
+  "ጠረጴዛ": "table",
+  "ወንበር": "chair",
+  "ቁምሳጥን": "cabinet",
+  "ልብስ": "clothes",
+  "ጫማ": "shoes",
+  "ቀሚስ": "dress",
+  "ጃኬት": "jacket",
+  "ግንባታ": "building materials",
+  "ግራናይት": "granite",
+  "ማርብል": "marble",
+  "ሴራሚክ": "ceramic",
+  "ሲሚንቶ": "cement",
+  "ብረት": "steel",
+  "ሮቶ": "water tank",
+  "መለዋወጫ": "spare parts",
+  "ጎማ": "tire",
+  "ፍሬን": "brake",
+  "ትራክተር": "tractor",
+  "ጤፍ": "teff",
+  "ቡና": "coffee",
+  "ማር": "honey",
+  "አገልግሎት": "service",
+  "ስራ": "job",
+  "ቅጥር": "job",
+  "ሹፌር": "driver",
+  "ምንአለሽ": "Ethiopia",
+  "ተራ": "marketplace",
+};
 
-  const fbCitySlug = city && city.toLowerCase().includes("adama")
-    ? "adama"
-    : city && city.toLowerCase().includes("hawassa")
-      ? "hawassa"
-      : "addisababa";
+const JIJI_CATEGORY_SLUGS = {
+  cars: "cars",
+  houses: "houses-apartments-for-sale",
+  rentals: "houses-apartments-for-rent",
+  electronics: "electronics",
+  furniture: "furniture",
+  clothes: "fashion-and-beauty",
+  "building materials": "repair-and-construction",
+  "spare parts": "vehicle-parts-and-accessories",
+  "labor & services": "services",
+};
+
+const FB_CITY_SLUGS = {
+  "addis ababa": "addisababa",
+  adama: "adama",
+  hawassa: "hawassa",
+  "bahir dar": "bahirdar",
+  "dire dawa": "diredawa",
+  mekelle: "mekelle",
+  bishoftu: "bishoftu",
+  gondar: "gondar",
+  jimma: "jimma",
+};
+
+function translateTokenForExternal(token) {
+  const clean = normalizeText(token);
+  if (!clean) return "";
+  if (AMHARIC_EXTERNAL_MAP[clean]) return AMHARIC_EXTERNAL_MAP[clean];
+  // Strip any remaining Amharic words we couldn't map cleanly so literal external queries don't fail
+  if (/[\u1200-\u137F]/.test(clean)) return "";
+  return clean;
+}
+
+export function buildExternalSearchContext(rawQueryOrOptions, legacyCity = "", legacyCategory = "") {
+  const opts =
+    rawQueryOrOptions && typeof rawQueryOrOptions === "object"
+      ? rawQueryOrOptions
+      : {
+          query: rawQueryOrOptions || "",
+          city: legacyCity || "",
+          category: legacyCategory || "",
+        };
+
+  const rawQuery = String(opts.query || "").trim();
+  const intent = parseSearchIntent(rawQuery);
+
+  const effectiveCity = String(opts.city || intent.city || "").trim();
+  const effectiveSubcity = String(opts.subcity || intent.subcity || "").trim();
+  const effectiveCategory = String(opts.category || intent.inferredCategory || "").trim();
+  const effectiveSubcategory = String(opts.subcategory || "").trim();
+  const effectiveFuel = String(opts.fuelType || intent.fuelType || "").trim();
+  const effectiveTrans = String(opts.transmission || intent.transmission || "").trim();
+  const effectiveCond = String(opts.condition || intent.condition || "").trim();
+
+  const parsedMinPrice = opts.minPrice ? Number(opts.minPrice) : intent.minPrice;
+  const parsedMaxPrice = opts.maxPrice ? Number(opts.maxPrice) : intent.maxPrice;
+  let parsedMinYear = opts.minYear ? Number(opts.minYear) : intent.minYear;
+
+  const translatedTokens = intent.tokens
+    .map(translateTokenForExternal)
+    .flatMap((part) => part.split(/\s+/))
+    .filter((w) => w && !STOP_WORDS.has(w));
+
+  if (!parsedMinYear) {
+    const yearToken = translatedTokens.find((t) => /^(?:199\d|20[0-2]\d)$/.test(t));
+    if (yearToken) parsedMinYear = Number(yearToken);
+  }
+
+  const keywordParts = [...translatedTokens];
+  if (effectiveSubcategory) keywordParts.push(effectiveSubcategory);
+  if (effectiveFuel && !keywordParts.some((k) => k.toLowerCase() === effectiveFuel.toLowerCase())) {
+    keywordParts.push(effectiveFuel.toLowerCase());
+  }
+  if (effectiveTrans && !keywordParts.some((k) => k.toLowerCase() === effectiveTrans.toLowerCase())) {
+    keywordParts.push(effectiveTrans.toLowerCase());
+  }
+  if (
+    effectiveCond &&
+    effectiveCond.toLowerCase() === "for rent" &&
+    !keywordParts.some((k) => k.toLowerCase().includes("rent"))
+  ) {
+    keywordParts.push("for rent");
+  }
+
+  // Deduplicate tokens case-insensitively while preserving order
+  const seen = new Set();
+  const dedupedKeywords = [];
+  for (const part of keywordParts) {
+    const cleanPart = part.trim();
+    const key = cleanPart.toLowerCase();
+    if (cleanPart && !seen.has(key)) {
+      seen.add(key);
+      dedupedKeywords.push(cleanPart);
+    }
+  }
+
+  const categoryFallbackMap = {
+    cars: "car",
+    houses: "house",
+    rentals: "for rent",
+    electronics: "electronics",
+    furniture: "furniture",
+    clothes: "clothes",
+    "building materials": "building materials",
+    "spare parts": "spare parts",
+    "labor & services": "services",
+    "ምንአለሽ ተራ": "Ethiopia marketplace",
+  };
+
+  let coreQuery = dedupedKeywords.join(" ").trim();
+  if (!coreQuery && effectiveCategory) {
+    coreQuery = categoryFallbackMap[normalizeText(effectiveCategory)] || effectiveCategory;
+  }
+
+  const locationLabel = [effectiveSubcity, effectiveCity]
+    .filter((v, idx, arr) => v && arr.indexOf(v) === idx)
+    .join(" ");
+
+  const googlePhrase = [coreQuery, locationLabel].filter(Boolean).join(" ").trim() || "Ethiopia marketplace";
+
+  return {
+    coreQuery: coreQuery || "Ethiopia marketplace",
+    hasUserSearch: Boolean(coreQuery || locationLabel || parsedMinPrice || parsedMaxPrice || parsedMinYear),
+    locationLabel,
+    effectiveCity,
+    effectiveCategory,
+    minPrice: parsedMinPrice && parsedMinPrice > 0 ? Math.round(parsedMinPrice) : undefined,
+    maxPrice: parsedMaxPrice && parsedMaxPrice > 0 ? Math.round(parsedMaxPrice) : undefined,
+    minYear: parsedMinYear && parsedMinYear > 1980 ? Math.round(parsedMinYear) : undefined,
+    lensUrl: String(opts.lensUrl || "").trim(),
+    googlePhrase,
+  };
+}
+
+export function buildExternalMarketplaceLinks(rawQueryOrOptions, city = "", category = "") {
+  const ctx = buildExternalSearchContext(rawQueryOrOptions, city, category);
+  const queryLabel = ctx.coreQuery;
+
+  const cityKey = normalizeText(ctx.effectiveCity);
+  const fbCitySlug = FB_CITY_SLUGS[cityKey] || "addisababa";
+  const fbParams = new URLSearchParams();
+  fbParams.set("query", ctx.coreQuery);
+  if (ctx.minPrice) fbParams.set("minPrice", String(ctx.minPrice));
+  if (ctx.maxPrice) fbParams.set("maxPrice", String(ctx.maxPrice));
+  if (ctx.minYear) fbParams.set("minYear", String(ctx.minYear));
+
+  const catKey = normalizeText(ctx.effectiveCategory);
+  let jijiSlug = JIJI_CATEGORY_SLUGS[catKey] || "search";
+  if (catKey === "electronics" && /\b(iphone|samsung|galaxy|phone|xiaomi|tecno|pixel)\b/i.test(ctx.coreQuery)) {
+    jijiSlug = "mobile-phones";
+  }
+  const jijiParams = new URLSearchParams();
+  jijiParams.set("query", ctx.coreQuery);
+  if (ctx.minPrice) jijiParams.set("price_min", String(ctx.minPrice));
+  if (ctx.maxPrice) jijiParams.set("price_max", String(ctx.maxPrice));
+
+  const lensLink = ctx.lensUrl
+    ? ctx.lensUrl
+    : ctx.hasUserSearch
+      ? `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(`${ctx.googlePhrase} Ethiopia`)}`
+      : "https://lens.google.com/";
 
   return [
     {
       id: "facebook",
       name: "Facebook Marketplace",
-      subtitle: "Live Ethiopia listings on Meta",
-      url: `https://www.facebook.com/marketplace/${fbCitySlug}/search/?query=${encodedShort}`,
-    },
-    {
-      id: "mekinanet",
-      name: "MekinaNet",
-      subtitle: "Ethiopian cars & vehicles",
-      url: `https://www.google.com/search?q=${encodeURIComponent(`site:mekinanet.com ${fullQuery}`)}`,
-    },
-    {
-      id: "gari",
-      name: "Gari.et",
-      subtitle: "Ethiopian automotive market",
-      url: `https://www.google.com/search?q=${encodeURIComponent(`site:gari.et ${fullQuery}`)}`,
+      subtitle: `Search "${queryLabel}" on Meta${ctx.maxPrice ? ` (≤ ${Math.round(ctx.maxPrice).toLocaleString("en-US")} ETB)` : ""}`,
+      url: `https://www.facebook.com/marketplace/${fbCitySlug}/search/?${fbParams.toString()}`,
     },
     {
       id: "jiji",
       name: "Jiji Ethiopia",
-      subtitle: "All categories across Ethiopia",
-      url: `https://jiji.com.et/search?query=${encodedFull}`,
+      subtitle: `Search "${queryLabel}" on Jiji`,
+      url: `https://jiji.com.et/${jijiSlug}?${jijiParams.toString()}`,
+    },
+    {
+      id: "mekina",
+      name: "Mekina.net",
+      subtitle: `Search "${queryLabel}" Ethiopian cars`,
+      url: `https://www.google.com/search?q=${encodeURIComponent(`site:mekina.net ${ctx.googlePhrase}`)}`,
     },
     {
       id: "qefira",
       name: "Qefira",
-      subtitle: "Real estate, cars & electronics",
-      url: `https://www.google.com/search?q=${encodeURIComponent(`site:qefira.com ${fullQuery}`)}`,
+      subtitle: `Search "${queryLabel}" on Qefira`,
+      url: `https://www.google.com/search?q=${encodeURIComponent(`site:qefira.com ${ctx.googlePhrase}`)}`,
     },
     {
       id: "telegram",
       name: "Telegram Channels",
-      subtitle: "Ethiopian Telegram buy/sell posts",
-      url: `https://www.google.com/search?q=${encodeURIComponent(`site:t.me Ethiopia ${fullQuery}`)}`,
+      subtitle: `Search "${queryLabel}" on Ethiopian Telegram`,
+      url: `https://www.google.com/search?q=${encodeURIComponent(`site:t.me Ethiopia ${ctx.googlePhrase}`)}`,
+    },
+    {
+      id: "google-lens",
+      name: "Google Lens Visual Search",
+      subtitle: ctx.lensUrl
+        ? "Open your uploaded photo in Google Lens"
+        : `Visual & photo match for "${queryLabel}"`,
+      url: lensLink,
     },
   ];
 }

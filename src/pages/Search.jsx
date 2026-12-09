@@ -5,6 +5,7 @@ import { db } from "../firebase/firebase";
 import {
   ETHIOPIA_CITIES,
   buildExternalMarketplaceLinks,
+  buildExternalSearchContext,
   getHomeSuggestions,
   parsePrice,
   searchAds,
@@ -12,6 +13,22 @@ import {
 import "./Search.css";
 
 const RECENT_STORAGE_KEY = "yg_recent_searches";
+const CLOUDINARY_UPLOAD_URL = "https://api.cloudinary.com/v1_1/lisqr7zn/image/upload";
+const CLOUDINARY_UPLOAD_PRESET = "yeegna_uploads";
+
+const LENS_QUICK_TAGS = [
+  "Toyota",
+  "Hyundai",
+  "BYD",
+  "Suzuki",
+  "Villa",
+  "Apartment",
+  "iPhone",
+  "Samsung",
+  "Laptop",
+  "Sofa",
+  "Spare Parts",
+];
 
 const SAMPLE_QUERIES = [
   "Toyota HiAce Diesel",
@@ -92,6 +109,38 @@ function AdImage({ src, alt }) {
   );
 }
 
+function detectColorHint(ctx, width, height) {
+  try {
+    const data = ctx.getImageData(0, 0, width, height).data;
+    let rSum = 0;
+    let gSum = 0;
+    let bSum = 0;
+    let count = 0;
+    const step = Math.max(4, Math.floor(data.length / 4 / 400)) * 4;
+    for (let i = 0; i < data.length; i += step) {
+      rSum += data[i];
+      gSum += data[i + 1];
+      bSum += data[i + 2];
+      count += 1;
+    }
+    if (!count) return "";
+    const r = rSum / count;
+    const g = gSum / count;
+    const b = bSum / count;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    if (max < 65) return "Black";
+    if (min > 205) return "White";
+    if (max - min < 22) return "Silver / Gray";
+    if (r > g + 35 && r > b + 35) return r > 170 && g > 110 ? "Gold / Orange" : "Red";
+    if (b > r + 25 && b > g + 15) return "Blue";
+    if (g > r + 20 && g > b + 20) return "Green";
+    return "";
+  } catch {
+    return "";
+  }
+}
+
 function resizeImageFileToBase64(file, maxEdge = 1024) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -109,17 +158,33 @@ function resizeImageFileToBase64(file, maxEdge = 1024) {
         canvas.height = height;
         const ctx = canvas.getContext("2d");
         if (!ctx) {
-          resolve({ base64: dataUrl, mimeType: file.type || "image/jpeg" });
+          resolve({ base64: dataUrl, mimeType: file.type || "image/jpeg", colorHint: "" });
           return;
         }
         ctx.drawImage(img, 0, 0, width, height);
+        const colorHint = detectColorHint(ctx, width, height);
         const compressed = canvas.toDataURL("image/jpeg", 0.84);
-        resolve({ base64: compressed, mimeType: "image/jpeg" });
+        resolve({ base64: compressed, mimeType: "image/jpeg", colorHint });
       };
       img.src = dataUrl;
     };
     reader.readAsDataURL(file);
   });
+}
+
+async function uploadPhotoForGoogleLens(base64DataUrl) {
+  const formData = new FormData();
+  formData.append("file", base64DataUrl);
+  formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
+  const res = await fetch(CLOUDINARY_UPLOAD_URL, {
+    method: "POST",
+    body: formData,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.secure_url) {
+    throw new Error(data?.error?.message || "Could not prepare photo for Google Lens.");
+  }
+  return data.secure_url;
 }
 
 function formatCompactEtb(num) {
@@ -165,6 +230,13 @@ export default function Search() {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState("");
   const [aiState, setAiState] = useState(null);
+
+  // Google Lens visual search state (works everywhere, including static hosting)
+  const [lensOpen, setLensOpen] = useState(false);
+  const [lensLoading, setLensLoading] = useState(false);
+  const [lensImageUrlInput, setLensImageUrlInput] = useState("");
+  const [lensError, setLensError] = useState("");
+  const [lensSession, setLensSession] = useState(null);
 
   // Sync URL query params when navigating from Home categories or browser history
   useEffect(() => {
@@ -369,9 +441,43 @@ export default function Search() {
   }, [aiState, localSearch.marketStats, displayedResults]);
 
   const externalQueryText = aiState?.externalQuery || committedQuery || queryInput;
+  const externalSearchOptions = useMemo(
+    () => ({
+      query: externalQueryText,
+      category,
+      subcategory,
+      city,
+      subcity,
+      condition,
+      fuelType,
+      transmission,
+      minPrice: minPrice ? Number(minPrice) : undefined,
+      maxPrice: maxPrice ? Number(maxPrice) : undefined,
+      minYear: minYear ? Number(minYear) : undefined,
+      lensUrl: lensSession?.googleLensUrl || "",
+    }),
+    [
+      externalQueryText,
+      category,
+      subcategory,
+      city,
+      subcity,
+      condition,
+      fuelType,
+      transmission,
+      minPrice,
+      maxPrice,
+      minYear,
+      lensSession,
+    ]
+  );
+  const externalContext = useMemo(
+    () => buildExternalSearchContext(externalSearchOptions),
+    [externalSearchOptions]
+  );
   const externalLinks = useMemo(
-    () => buildExternalMarketplaceLinks(externalQueryText, city || subcity, category),
-    [externalQueryText, city, subcity, category]
+    () => buildExternalMarketplaceLinks(externalSearchOptions),
+    [externalSearchOptions]
   );
 
   const handleSearch = (e, override) => {
@@ -410,6 +516,7 @@ export default function Search() {
 
       const contentType = resp.headers.get("content-type") || "";
       if (!contentType.includes("application/json")) {
+        // Clean local smart-intent fallback if static host has no backend
         setAiState(null);
         setAiLoading(false);
         return;
@@ -453,52 +560,96 @@ export default function Search() {
     setAiError("");
 
     try {
-      const { base64, mimeType } = await resizeImageFileToBase64(file);
-      const resp = await fetch("/api/image-search", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageBase64: base64, mimeType, ads }),
+      const { base64, mimeType, colorHint } = await resizeImageFileToBase64(file);
+      setLensError("");
+
+      // Upload to Cloudinary so Google Lens URL search works on every device/host
+      const [publicImageUrl, backendMatch] = await Promise.all([
+        uploadPhotoForGoogleLens(base64).catch(() => ""),
+        aiCapabilities.imageSearch
+          ? fetch("/api/image-search", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ imageBase64: base64, mimeType, ads }),
+            })
+              .then(async (resp) => {
+                const ct = resp.headers.get("content-type") || "";
+                if (!resp.ok || !ct.includes("application/json")) return null;
+                return resp.json();
+              })
+              .catch(() => null)
+          : Promise.resolve(null),
+      ]);
+
+      const googleLensUrl = publicImageUrl
+        ? `https://lens.google.com/uploadbyurl?url=${encodeURIComponent(publicImageUrl)}`
+        : "https://lens.google.com/";
+
+      setLensSession({
+        preview: base64,
+        publicUrl: publicImageUrl,
+        googleLensUrl,
+        colorHint,
       });
 
-      const contentType = resp.headers.get("content-type") || "";
-      if (!contentType.includes("application/json")) {
-        throw new Error("Photo search requires the AI backend server.");
+      if (backendMatch?.analysis) {
+        const { analysis, exactQuery, matches = [] } = backendMatch;
+        const items = matches.map((m) => ({
+          id: m.ad?.id,
+          ad: m.ad,
+          score: m.matchScore || m.matchPercentage || 90,
+          reason:
+            Array.isArray(m.matchReasons) && m.matchReasons.length > 0
+              ? m.matchReasons.slice(0, 2).join(" · ")
+              : "Visual match",
+        }));
+
+        const detectedLabel =
+          [analysis.year, analysis.brand, analysis.model].filter(Boolean).join(" ") ||
+          exactQuery ||
+          analysis.category;
+
+        setQueryInput(exactQuery || detectedLabel || "");
+        setCommittedQuery(exactQuery || detectedLabel || "");
+        setAiState({
+          mode: "photo",
+          photoPreview: base64,
+          summary: `Photo identified: ${detectedLabel}${analysis.category ? ` (${analysis.category})` : ""}`,
+          externalQuery: exactQuery || detectedLabel,
+          items,
+        });
+      } else {
+        setLensOpen(true);
       }
-
-      const data = await resp.json();
-      if (!resp.ok || !data?.analysis) {
-        throw new Error(data?.error || "AI photo search failed.");
-      }
-
-      const { analysis, exactQuery, matches = [] } = data;
-      const items = matches.map((m) => ({
-        id: m.ad?.id,
-        ad: m.ad,
-        score: m.matchScore || m.matchPercentage || 90,
-        reason:
-          Array.isArray(m.matchReasons) && m.matchReasons.length > 0
-            ? m.matchReasons.slice(0, 2).join(" · ")
-            : "Visual match",
-      }));
-
-      const detectedLabel =
-        [analysis.year, analysis.brand, analysis.model].filter(Boolean).join(" ") ||
-        exactQuery ||
-        analysis.category;
-
-      setQueryInput(exactQuery || detectedLabel || "");
-      setCommittedQuery(exactQuery || detectedLabel || "");
-      setAiState({
-        mode: "photo",
-        photoPreview: base64,
-        summary: `Photo identified: ${detectedLabel}${analysis.category ? ` (${analysis.category})` : ""}`,
-        externalQuery: exactQuery || detectedLabel,
-        items,
-      });
     } catch (err) {
-      setAiError(err?.message || "Photo search failed. Try a clearer photo.");
+      setLensError(err?.message || "Could not process photo for Google Lens.");
     } finally {
       setAiLoading(false);
+    }
+  };
+
+  const handleGoogleLensFromUrl = (e) => {
+    e.preventDefault();
+    const trimmed = lensImageUrlInput.trim();
+    if (!/^https?:\/\/\S+/i.test(trimmed)) {
+      setLensError("Enter a valid public image URL starting with https:// or http://");
+      return;
+    }
+    setLensError("");
+    setLensSession({
+      preview: trimmed,
+      publicUrl: trimmed,
+      googleLensUrl: `https://lens.google.com/uploadbyurl?url=${encodeURIComponent(trimmed)}`,
+      colorHint: "",
+    });
+  };
+
+  const handleGoogleLensFile = async (e) => {
+    setLensLoading(true);
+    try {
+      await handlePhotoUpload(e);
+    } finally {
+      setLensLoading(false);
     }
   };
 
@@ -527,6 +678,8 @@ export default function Search() {
     setUseIntent(true);
     setAiState(null);
     setAiError("");
+    setLensSession(null);
+    setLensError("");
     setSearchParams({}, { replace: true });
   };
 
@@ -659,6 +812,16 @@ export default function Search() {
               <button type="submit" className="yg-submit-btn">
                 Search
               </button>
+              <button
+                type="button"
+                className={`yg-lens-btn ${lensOpen ? "active" : ""}`}
+                onClick={() => {
+                  setDropdownOpen(false);
+                  setLensOpen((prev) => !prev);
+                }}
+              >
+                <span>📷 Google Lens</span>
+              </button>
               {aiCapabilities.aiSearch && (
                 <button
                   type="button"
@@ -669,20 +832,111 @@ export default function Search() {
                   {aiLoading ? "Thinking..." : "✨ AI Search"}
                 </button>
               )}
-              {aiCapabilities.imageSearch && (
-                <label className="yg-photo-btn">
-                  <input
-                    ref={photoInputRef}
-                    type="file"
-                    accept="image/*"
-                    hidden
-                    disabled={aiLoading}
-                    onChange={handlePhotoUpload}
-                  />
-                  <span>📷 Photo</span>
-                </label>
-              )}
             </form>
+
+            {lensOpen && (
+              <div className="yg-lens-panel">
+                <div className="yg-lens-header">
+                  <div>
+                    <strong>Google Lens Visual Search</strong>
+                    <p className="yg-lens-sub">
+                      Upload a photo or paste an image link to search directly with Google Lens and filter matching marketplace listings.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="yg-link-btn"
+                    onClick={() => setLensOpen(false)}
+                  >
+                    Close
+                  </button>
+                </div>
+
+                <div className="yg-lens-actions">
+                  <label className="yg-lens-upload-btn">
+                    <input
+                      ref={photoInputRef}
+                      type="file"
+                      accept="image/*"
+                      hidden
+                      disabled={lensLoading || aiLoading}
+                      onChange={handleGoogleLensFile}
+                    />
+                    <span>
+                      {lensLoading || aiLoading
+                        ? "Preparing photo..."
+                        : "📸 Upload or Take Photo"}
+                    </span>
+                  </label>
+
+                  <form className="yg-lens-url-form" onSubmit={handleGoogleLensFromUrl}>
+                    <input
+                      type="url"
+                      className="yg-lens-url-input"
+                      value={lensImageUrlInput}
+                      onChange={(e) => setLensImageUrlInput(e.target.value)}
+                      placeholder="Or paste image URL (https://...)"
+                    />
+                    <button type="submit" className="yg-filter-btn">
+                      Load URL
+                    </button>
+                  </form>
+
+                  <a
+                    href="https://lens.google.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="yg-lens-ext-link"
+                  >
+                    Open Google Lens →
+                  </a>
+                </div>
+
+                {lensError && <div className="yg-lens-error">{lensError}</div>}
+
+                {lensSession && (
+                  <div className="yg-lens-result">
+                    <img
+                      src={lensSession.preview}
+                      alt="Google Lens preview"
+                      className="yg-lens-preview"
+                    />
+                    <div className="yg-lens-result-body">
+                      <div className="yg-lens-result-top">
+                        <a
+                          href={lensSession.googleLensUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="yg-lens-open-btn"
+                        >
+                          Search This Photo on Google Lens →
+                        </a>
+                        {lensSession.colorHint && (
+                          <span className="yg-lens-color-badge">
+                            Color: {lensSession.colorHint}
+                          </span>
+                        )}
+                      </div>
+                      <p className="yg-lens-hint">
+                        After checking the name/model on Google Lens, tap a tag or type it above to filter Yegna Gebeya listings:
+                      </p>
+                      <div className="yg-chip-row">
+                        {LENS_QUICK_TAGS.map((tag) => (
+                          <button
+                            key={tag}
+                            type="button"
+                            className="yg-filter-btn"
+                            onClick={() => handleSearch(null, tag)}
+                          >
+                            {tag}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {showSuggestionsBox && (
               <div className="yg-suggest-dropdown" role="listbox">
@@ -1287,7 +1541,11 @@ export default function Search() {
             <section className="yg-external-panel">
               <div className="yg-external-head">
                 <h2>Search Other Ethiopian Marketplaces</h2>
-                <span>Open your exact search across external platforms</span>
+                <span>
+                  {externalContext.hasUserSearch
+                    ? `Searching "${externalContext.googlePhrase}" across external platforms`
+                    : "Open your exact search across external platforms"}
+                </span>
               </div>
               <div className="yg-external-grid">
                 {externalLinks.map((site) => (
