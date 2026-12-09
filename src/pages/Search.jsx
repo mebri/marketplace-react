@@ -15,6 +15,7 @@ import "./Search.css";
 const RECENT_STORAGE_KEY = "yg_recent_searches";
 const CLOUDINARY_UPLOAD_URL = "https://api.cloudinary.com/v1_1/lisqr7zn/image/upload";
 const CLOUDINARY_UPLOAD_PRESET = "yeegna_uploads";
+const WORKER_BASE_URL = "https://abaybot-worker.yegna.workers.dev";
 
 const LENS_QUICK_TAGS = [
   "Toyota",
@@ -225,8 +226,8 @@ export default function Search() {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [recentSearches, setRecentSearches] = useState(() => loadRecentSearches());
 
-  // Silent backend AI capability state (auto-enabled only when server/worker supports JSON AI routes)
-  const [aiCapabilities, setAiCapabilities] = useState({ aiSearch: false, imageSearch: false });
+  // Silent backend AI capability state (checks local server first, then Cloudflare Worker)
+  const [aiCapabilities, setAiCapabilities] = useState({ aiSearch: false, imageSearch: false, baseUrl: "" });
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState("");
   const [aiState, setAiState] = useState(null);
@@ -257,24 +258,34 @@ export default function Search() {
     setSort(searchParams.get("sort") || "relevance");
   }, [searchParams]);
 
-  // Silently check if backend AI routes are available on this host
+  // Silently check if backend AI routes are available on this host or Cloudflare Worker
   useEffect(() => {
     let active = true;
-    fetch("/api/ai-capabilities")
-      .then(async (res) => {
+    async function probeCapabilities(baseUrl) {
+      try {
+        const res = await fetch(`${baseUrl}/api/ai-capabilities`);
         const ct = res.headers.get("content-type") || "";
         if (!res.ok || !ct.includes("application/json")) return null;
-        return res.json();
-      })
-      .then((data) => {
-        if (active && data) {
-          setAiCapabilities({
-            aiSearch: Boolean(data.aiSearch),
-            imageSearch: Boolean(data.imageSearch),
-          });
-        }
-      })
-      .catch(() => {});
+        const data = await res.json();
+        if (!data || (!data.aiSearch && !data.imageSearch)) return null;
+        return {
+          aiSearch: Boolean(data.aiSearch),
+          imageSearch: Boolean(data.imageSearch),
+          baseUrl,
+        };
+      } catch {
+        return null;
+      }
+    }
+
+    (async () => {
+      const localCaps = await probeCapabilities("");
+      const resolved = localCaps || (await probeCapabilities(WORKER_BASE_URL));
+      if (active && resolved) {
+        setAiCapabilities(resolved);
+      }
+    })();
+
     return () => {
       active = false;
     };
@@ -508,7 +519,8 @@ export default function Search() {
     syncParams({ search: q });
 
     try {
-      const resp = await fetch("/api/ai-search", {
+      const endpointBase = aiCapabilities.baseUrl || "";
+      const resp = await fetch(`${endpointBase}/api/ai-search`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ query: q, ads }),
@@ -567,7 +579,7 @@ export default function Search() {
       const [publicImageUrl, backendMatch] = await Promise.all([
         uploadPhotoForGoogleLens(base64).catch(() => ""),
         aiCapabilities.imageSearch
-          ? fetch("/api/image-search", {
+          ? fetch(`${aiCapabilities.baseUrl || ""}/api/image-search`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ imageBase64: base64, mimeType, ads }),
