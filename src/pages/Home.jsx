@@ -147,6 +147,26 @@ function Home() {
     navigate(value ? `/search?search=${encodeURIComponent(value)}` : "/search");
   };
 
+  const openGoogleLens = () => {
+    const value = searchText.trim();
+    setDropdownOpen(false);
+    navigate(
+      value
+        ? `/search?lens=1&search=${encodeURIComponent(value)}`
+        : "/search?lens=1"
+    );
+  };
+
+  const openAiSearch = () => {
+    const value = searchText.trim();
+    setDropdownOpen(false);
+    navigate(
+      value
+        ? `/search?ai=1&search=${encodeURIComponent(value)}`
+        : "/search?ai=1"
+    );
+  };
+
   const suggestions = useMemo(() => {
     if (!searchText.trim()) return { categories: [], locations: [], ads: [] };
     return getHomeSuggestions(latestAds, searchText, 5);
@@ -190,6 +210,26 @@ function Home() {
               if (e.key === "Escape") setDropdownOpen(false);
             }}
           />
+          <button
+            type="button"
+            className="home-search-camera-btn home-search-lens-btn"
+            onClick={openGoogleLens}
+            aria-label="Search with Google Lens"
+            title="Search with Google Lens"
+          >
+            <span aria-hidden="true">📷</span>
+            <span className="home-search-btn-label">Google Lens</span>
+          </button>
+          <button
+            type="button"
+            className="home-search-ai-btn"
+            onClick={openAiSearch}
+            aria-label="AI Search"
+            title="Smart AI Search"
+          >
+            <span aria-hidden="true">✨</span>
+            <span className="home-search-btn-label">AI Search</span>
+          </button>
           <button
             type="button"
             className="home-search-icon"
